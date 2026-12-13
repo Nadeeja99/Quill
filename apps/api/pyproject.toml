@@ -10,6 +10,7 @@ dependencies = [
     "pydantic-settings>=2.16",
     "httpx>=0.29",
     "redis>=8.2",
+    "google-genai>=3.9.0",
 ]
 
 [dependency-groups]

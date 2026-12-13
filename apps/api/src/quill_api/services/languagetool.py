@@ -1,10 +1,10 @@
 """Client for the LanguageTool HTTP server, and mapping of its matches to suggestions."""
 
-import hashlib
 from typing import Any
 
 import httpx
 
+from quill_api.pipeline.ids import suggestion_id
 from quill_api.pipeline.offsets import OffsetMap
 from quill_api.schemas import Suggestion, SuggestionType
 
@@ -45,12 +45,6 @@ _CONFIDENCE: dict[SuggestionType, float] = {
 
 class LanguageToolError(Exception):
     """LanguageTool could not be reached or returned an error."""
-
-
-def suggestion_id(source: str, rule: str, start: int, end: int, replacement: str) -> str:
-    """Deterministic id: the same finding on the same text always gets the same id."""
-    digest = hashlib.sha256(f"{source}|{rule}|{start}|{end}|{replacement}".encode())
-    return digest.hexdigest()[:16]
 
 
 def _classify(rule: dict[str, Any]) -> SuggestionType:

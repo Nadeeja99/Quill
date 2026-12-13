@@ -13,9 +13,11 @@ from redis.asyncio import Redis
 from quill_api import __version__
 from quill_api.config import Settings, get_settings
 from quill_api.log import configure_logging, log_metrics
+from quill_api.pipeline.check import CheckPipeline
 from quill_api.routers import check, health
 from quill_api.services.cache import Cache
 from quill_api.services.languagetool import LanguageToolClient
+from quill_api.services.llm import LLMProvider, create_provider
 
 logger = logging.getLogger("quill_api")
 
@@ -25,9 +27,10 @@ def create_app(
     *,
     http_client: httpx.AsyncClient | None = None,
     redis_client: Redis | None = None,
+    llm_provider: LLMProvider | None = None,
 ) -> FastAPI:
-    """Build the app. `http_client` and `redis_client` exist so tests can inject fakes;
-    in production both are created (and closed) by the lifespan."""
+    """Build the app. `http_client`, `redis_client` and `llm_provider` exist so tests can
+    inject fakes; in production all three are created (and closed) by the lifespan."""
     settings = settings or get_settings()
     configure_logging(settings.log_level)
 
@@ -41,10 +44,25 @@ def create_app(
         app.state.languagetool = LanguageToolClient(
             settings.languagetool_url, http, settings.languagetool_disabled_rules
         )
-        app.state.cache = Cache(redis)
+        cache = Cache(redis)
+        app.state.cache = cache
+        llm = llm_provider or create_provider(settings)
+        if llm and not settings.llm_model_fast:
+            logger.warning("llm pass of /check is off: LLM_MODEL_FAST is not set")
+        app.state.check_pipeline = CheckPipeline(
+            app.state.languagetool,
+            cache=cache if settings.cache_enabled else None,
+            cache_ttl_seconds=settings.cache_ttl_seconds,
+            llm=llm,
+            llm_model=settings.llm_model_fast,
+            llm_timeout_seconds=settings.llm_timeout_seconds,
+            rules_variant=settings.languagetool_disabled_rules,
+        )
         try:
             yield
         finally:
+            if llm and llm_provider is None:
+                await llm.aclose()
             if http_client is None:
                 await http.aclose()
             if redis_client is None:

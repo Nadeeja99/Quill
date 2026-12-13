@@ -3,7 +3,7 @@ import asyncio
 from fastapi import APIRouter
 
 from quill_api import __version__
-from quill_api.deps import CacheDep, LanguageToolDep, SettingsDep
+from quill_api.deps import CacheDep, CheckPipelineDep, LanguageToolDep
 from quill_api.schemas import HealthResponse
 
 router = APIRouter(tags=["health"])
@@ -11,7 +11,7 @@ router = APIRouter(tags=["health"])
 
 @router.get("/health")
 async def health(
-    settings: SettingsDep, languagetool: LanguageToolDep, cache: CacheDep
+    languagetool: LanguageToolDep, cache: CacheDep, pipeline: CheckPipelineDep
 ) -> HealthResponse:
     """Liveness plus dependency status. Always 200 while the API process is up;
     `status` is "degraded" when LanguageTool or Redis is unreachable."""
@@ -21,5 +21,5 @@ async def health(
         version=__version__,
         languagetool=languagetool_ok,
         redis=redis_ok,
-        llm_configured=settings.llm_configured,
+        llm_configured=pipeline.llm_enabled,
     )

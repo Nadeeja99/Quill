@@ -2,11 +2,11 @@ import httpx
 import pytest
 import respx
 
+from quill_api.pipeline.ids import suggestion_id
 from quill_api.services.languagetool import (
     LanguageToolClient,
     LanguageToolError,
     map_matches,
-    suggestion_id,
 )
 from tests.helpers import js_index, lt_match
 

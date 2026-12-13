@@ -1,6 +1,7 @@
 """Runtime configuration, read from environment variables and an optional .env file."""
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -32,6 +33,11 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr | None = None
     llm_model_fast: str | None = None
     llm_model_rewrite: str | None = None
+    # Budget for the LLM pass of one /check call. Past it, the check returns rules only.
+    llm_timeout_seconds: float = 8.0
+    # Optional reasoning effort for models that support it. Lower is faster. Unset
+    # leaves the model's own default.
+    llm_thinking_level: Literal["minimal", "low", "medium", "high"] | None = None
 
     cache_enabled: bool = True
     cache_ttl_seconds: int = 86_400
@@ -41,10 +47,6 @@ class Settings(BaseSettings):
     @property
     def cors_origins(self) -> list[str]:
         return [origin.strip() for origin in self.cors_allow_origins.split(",") if origin.strip()]
-
-    @property
-    def llm_configured(self) -> bool:
-        return self.llm_api_key is not None and bool(self.llm_api_key.get_secret_value())
 
 
 @lru_cache

@@ -233,7 +233,7 @@
     },
     "/v1/check": {
       "post": {
-        "description": "Grammar and spelling suggestions for `text`. `start`/`end` in each suggestion are\nUTF-16 code-unit offsets into the submitted text (JavaScript string indexing).",
+        "description": "Writing suggestions for `text`, from the rules engine and (when configured) an\nLLM pass. `start`/`end` in each suggestion are UTF-16 code-unit offsets into the\nsubmitted text (JavaScript string indexing). Suggestions never overlap.",
         "operationId": "check_v1_check_post",
         "requestBody": {
           "content": {

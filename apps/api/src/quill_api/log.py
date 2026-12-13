@@ -19,6 +19,9 @@ def configure_logging(level: str) -> None:
     )
     # httpx logs full request URLs at INFO; keep third-party noise down.
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    # The Gemini SDK logs response fragments at DEBUG. Those can contain user text, so
+    # its loggers stay at WARNING whatever LOG_LEVEL says.
+    logging.getLogger("google_genai").setLevel(logging.WARNING)
 
 
 def log_metrics(logger: logging.Logger, event: str, metrics: Mapping[str, Metric]) -> None:

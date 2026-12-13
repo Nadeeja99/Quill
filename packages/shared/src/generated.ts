@@ -36,8 +36,9 @@ export interface paths {
         put?: never;
         /**
          * Check
-         * @description Grammar and spelling suggestions for `text`. `start`/`end` in each suggestion are
-         *     UTF-16 code-unit offsets into the submitted text (JavaScript string indexing).
+         * @description Writing suggestions for `text`, from the rules engine and (when configured) an
+         *     LLM pass. `start`/`end` in each suggestion are UTF-16 code-unit offsets into the
+         *     submitted text (JavaScript string indexing). Suggestions never overlap.
          */
         post: operations["check_v1_check_post"];
         delete?: never;
