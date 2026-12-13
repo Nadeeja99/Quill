@@ -1,14 +1,18 @@
 // Wires everything together for one document: watches focus, owns the overlay, runs a
 // FieldSession for the focused field, and turns pointer movement into cards.
-import type { Suggestion } from '@quill/shared';
+import type { RewriteTone, Suggestion, ToneScore } from '@quill/shared';
+import type { RewriteResult } from '../api/messages';
 import { watchFieldFocus, type TextField } from '../detectors/fields';
 import { ContentEditableEditor } from '../editors/contenteditable';
+import { visibleBox } from '../editors/geometry';
 import { TextareaEditor } from '../editors/textarea';
 import type { EditorAdapter } from '../editors/types';
 import { CardView } from '../overlay/cardView';
 import { OverlayHost } from '../overlay/host';
 import { Mirror } from '../overlay/mirror';
+import { BadgeView, PanelView, TEXTAREA_BADGE_INSET } from '../overlay/panelView';
 import { UnderlineLayer, underlineKind, type UnderlineItem } from '../overlay/underlines';
+import { Assistant } from './assistant';
 import { SuggestionCache } from './paragraphs';
 import { FieldSession } from './session';
 
@@ -19,6 +23,8 @@ const HOVER_CLOSE_MS = 350;
 
 export interface ControllerDeps {
   check(text: string, signal: AbortSignal): Promise<Suggestion[]>;
+  detectTone(text: string, signal: AbortSignal): Promise<ToneScore[]>;
+  rewrite(text: string, tone: RewriteTone, signal: AbortSignal): Promise<RewriteResult>;
 }
 
 interface Ui {
@@ -26,11 +32,15 @@ interface Ui {
   mirror: Mirror;
   underlines: UnderlineLayer;
   card: CardView;
+  badge: BadgeView;
+  panel: PanelView;
 }
 
 interface ActiveField {
   editor: EditorAdapter;
   session: FieldSession;
+  /** Tone and rewrite state for the panel. Lives while the field has focus. */
+  assistant: Assistant;
   detach(): void;
 }
 
@@ -47,6 +57,8 @@ export class QuillController {
   private openTimer: ReturnType<typeof setTimeout> | undefined;
   private closeTimer: ReturnType<typeof setTimeout> | undefined;
   private pendingOpenId: string | null = null;
+  /** The panel's content changed and it must be rendered again (not just moved). */
+  private panelDirty = false;
 
   constructor(
     private readonly doc: Document,
@@ -62,6 +74,8 @@ export class QuillController {
       stopFocus();
       this.deactivate();
       this.ui?.card.destroy();
+      this.ui?.panel.destroy();
+      this.ui?.badge.destroy();
       this.ui?.mirror.dispose();
       this.ui?.overlay.destroy();
       this.ui = undefined;
@@ -85,6 +99,10 @@ export class QuillController {
             this.active?.session.ignore(id);
           },
         }),
+        badge: new BadgeView(overlay.uiLayer, () => {
+          this.togglePanel();
+        }),
+        panel: new PanelView(overlay.uiLayer),
       };
     }
     this.ui.overlay.ensureAttached();
@@ -110,7 +128,7 @@ export class QuillController {
         check: (text, signal) => this.deps.check(text, signal),
         cache: this.cache,
         onChange: () => {
-          this.scheduleRender();
+          this.invalidatePanel();
         },
       });
       entry = { editor, session };
@@ -118,7 +136,17 @@ export class QuillController {
     }
 
     entry.editor.setActive(true);
-    this.active = { ...entry, detach: this.attachListeners(element, entry.session) };
+    const { editor, session } = entry;
+    const assistant = new Assistant({
+      getText: () => editor.getText(),
+      detectTone: (text, signal) => this.deps.detectTone(text, signal),
+      rewrite: (text, tone, signal) => this.deps.rewrite(text, tone, signal),
+      applyRewrite: (original, rewritten) => session.applyRewrite(original, rewritten),
+      onChange: () => {
+        this.invalidatePanel();
+      },
+    });
+    this.active = { ...entry, assistant, detach: this.attachListeners(element, session) };
     entry.session.start();
     this.scheduleRender();
   }
@@ -126,10 +154,13 @@ export class QuillController {
   private deactivate(): void {
     if (!this.active) return;
     this.active.detach();
+    this.active.assistant.dispose();
     this.active.editor.setActive(false);
     this.active = undefined;
     this.closeCard();
     this.ui?.underlines.clear();
+    this.ui?.panel.hide();
+    this.ui?.badge.hide();
   }
 
   private attachListeners(element: HTMLElement, session: FieldSession): () => void {
@@ -160,7 +191,10 @@ export class QuillController {
     element.addEventListener(
       'keydown',
       (event) => {
-        if (event.key === 'Escape') this.closeCard();
+        if (event.key === 'Escape') {
+          this.closeCard();
+          this.active?.assistant.hide();
+        }
       },
       options,
     );
@@ -271,6 +305,23 @@ export class QuillController {
     }
   }
 
+  private togglePanel(): void {
+    const assistant = this.active?.assistant;
+    if (!assistant) return;
+    if (assistant.open) {
+      assistant.hide();
+    } else {
+      this.closeCard();
+      assistant.show();
+    }
+  }
+
+  /** The panel's content changed: render it again on the next frame. */
+  private invalidatePanel(): void {
+    this.panelDirty = true;
+    this.scheduleRender();
+  }
+
   private scheduleRender(): void {
     const view = this.doc.defaultView;
     if (!view || this.frame !== undefined) return;
@@ -303,5 +354,57 @@ export class QuillController {
       if (anchor) ui.card.position(anchor);
       else this.closeCard();
     }
+
+    this.renderAssistant(ui, active, suggestions);
+  }
+
+  private renderAssistant(ui: Ui, active: ActiveField, suggestions: Suggestion[]): void {
+    const { assistant, session } = active;
+    // Drops a rewrite preview that no longer matches the text, and refreshes the tone.
+    assistant.syncText();
+
+    ui.badge.update(
+      visibleBox(active.editor.element),
+      suggestions.length,
+      session.status,
+      assistant.open,
+      active.editor.element.tagName === 'TEXTAREA' ? TEXTAREA_BADGE_INSET : undefined,
+    );
+    const badge = ui.badge.rect;
+    if (!assistant.open || !badge) {
+      // Closed by the user, or the field scrolled out of view.
+      if (assistant.open) assistant.hide();
+      ui.panel.hide();
+      return;
+    }
+
+    if (this.panelDirty || !ui.panel.isOpen) {
+      this.panelDirty = false;
+      ui.panel.render({
+        suggestions,
+        status: session.status,
+        tone: assistant.tone,
+        rewrite: assistant.rewrite,
+        onApply: (id) => {
+          session.apply(id);
+        },
+        onIgnore: (id) => {
+          session.ignore(id);
+        },
+        onRewrite: (tone) => {
+          assistant.requestRewrite(tone);
+        },
+        onDiscardRewrite: () => {
+          assistant.discardRewrite();
+        },
+        onAcceptRewrite: () => {
+          assistant.acceptRewrite();
+        },
+        onClose: () => {
+          assistant.hide();
+        },
+      });
+    }
+    ui.panel.position(badge);
   }
 }

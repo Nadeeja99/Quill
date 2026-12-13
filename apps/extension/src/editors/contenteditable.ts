@@ -5,6 +5,7 @@ import { buildTextModel, rangeFromOffsets, touchesAtomic, type TextModel } from 
 import type { EditorAdapter, Rect } from './types';
 
 export class ContentEditableEditor implements EditorAdapter {
+  readonly prefersSmallEdits = true;
   private model: TextModel | undefined;
   private readonly observer: MutationObserver | undefined;
   private observing = false;

@@ -56,12 +56,17 @@ class FakeSdkClient:
 
 
 def provider(client: FakeSdkClient, **kwargs: Any) -> GeminiProvider:
-    return GeminiProvider("test-key", timeout_seconds=8, client=client, **kwargs)
+    return GeminiProvider("test-key", client=client, **kwargs)
 
 
 async def ask(gemini: GeminiProvider) -> Answer:
     return await gemini.generate_json(
-        model="model-x", system="SYSTEM", user="USER", schema=Answer, max_output_tokens=123
+        model="model-x",
+        system="SYSTEM",
+        user="USER",
+        schema=Answer,
+        max_output_tokens=123,
+        timeout_seconds=8,
     )
 
 
@@ -81,6 +86,8 @@ async def test_requests_schema_constrained_json() -> None:
     assert config.temperature == 0.0
     assert config.max_output_tokens == 123
     assert config.thinking_config is None
+    assert config.http_options is not None
+    assert config.http_options.timeout == 8000  # milliseconds
 
 
 async def test_thinking_level_is_sent_when_configured() -> None:
@@ -227,11 +234,10 @@ def stub_server() -> Iterator[_StubServer]:
 async def real_gemini(stub_server: _StubServer) -> AsyncIterator[GeminiProvider]:
     client = genai.Client(
         api_key="test-key",
-        http_options=types.HttpOptions(
-            base_url=f"http://127.0.0.1:{stub_server.server_port}", timeout=400
-        ),
+        # No client-level timeout: the per-request one must do the work.
+        http_options=types.HttpOptions(base_url=f"http://127.0.0.1:{stub_server.server_port}"),
     )
-    gemini = GeminiProvider("unused", timeout_seconds=0.4, client=client)
+    gemini = GeminiProvider("unused", client=client)
     yield gemini
     await gemini.aclose()
 
@@ -243,6 +249,7 @@ async def check_with(gemini: GeminiProvider) -> LLMCheckOutput:
         user=build_user_prompt("I has a apple.", "en-US"),
         schema=LLMCheckOutput,
         max_output_tokens=MAX_OUTPUT_TOKENS,
+        timeout_seconds=0.4,
     )
 
 

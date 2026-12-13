@@ -14,7 +14,9 @@ from quill_api import __version__
 from quill_api.config import Settings, get_settings
 from quill_api.log import configure_logging, log_metrics
 from quill_api.pipeline.check import CheckPipeline
-from quill_api.routers import check, health
+from quill_api.pipeline.rewrite import Rewriter
+from quill_api.pipeline.tone import ToneDetector
+from quill_api.routers import check, health, rewrite, tone
 from quill_api.services.cache import Cache
 from quill_api.services.languagetool import LanguageToolClient
 from quill_api.services.llm import LLMProvider, create_provider
@@ -58,6 +60,19 @@ def create_app(
             llm_timeout_seconds=settings.llm_timeout_seconds,
             rules_variant=settings.languagetool_disabled_rules,
         )
+        app.state.tone_detector = ToneDetector(
+            llm=llm,
+            model=settings.llm_model_fast,
+            timeout_seconds=settings.llm_timeout_seconds,
+            cache=cache if settings.cache_enabled else None,
+            cache_ttl_seconds=settings.cache_ttl_seconds,
+        )
+        app.state.rewriter = Rewriter(
+            llm=llm,
+            # The fast model stands in when no rewrite model is named.
+            model=settings.llm_model_rewrite or settings.llm_model_fast,
+            timeout_seconds=settings.llm_rewrite_timeout_seconds,
+        )
         try:
             yield
         finally:
@@ -96,6 +111,8 @@ def create_app(
 
     app.include_router(health.router)
     app.include_router(check.router)
+    app.include_router(tone.router)
+    app.include_router(rewrite.router)
     return app
 
 

@@ -25,6 +25,8 @@ _TOKENS = re.compile(r"\s+|\S+")
 # Things a correction must never alter: numbers (with separators, so dates, times and
 # versions count as one), URLs, email addresses and @mentions.
 _PROTECTED = re.compile(r"\S*(?:://|www\.|@)\S*|\d+(?:[.,:/-]\d+)*")
+# Includes the curly quotes U+201C, U+201D, U+2018 and U+2019.
+_EDGE_PUNCTUATION = ".,;:!?()[]{}<>'\"\u201c\u201d\u2018\u2019"
 
 
 @dataclass
@@ -139,8 +141,14 @@ def tighten(original: str, replacement: str) -> tuple[int, str, str]:
     )
 
 
-def _protected(text: str) -> list[str]:
-    return sorted(_PROTECTED.findall(text))
+def protected_tokens(text: str) -> list[str]:
+    """The numbers, URLs, email addresses and @mentions in `text`, sorted.
+
+    Punctuation around a token is not part of it, so a URL that ends a sentence equals
+    the same URL in the middle of one.
+    """
+    tokens = (match.strip(_EDGE_PUNCTUATION) for match in _PROTECTED.findall(text))
+    return sorted(token for token in tokens if token)
 
 
 def _is_acceptable_edit(original: str, replacement: str) -> bool:
@@ -152,7 +160,7 @@ def _is_acceptable_edit(original: str, replacement: str) -> bool:
     if original.count("\n") != replacement.count("\n"):
         return False
     # Numbers, URLs, emails and mentions must come through unchanged.
-    return _protected(original) == _protected(replacement)
+    return protected_tokens(original) == protected_tokens(replacement)
 
 
 def validate_llm_suggestions(

@@ -31,6 +31,12 @@ export interface EditorAdapter {
    * contenteditable). Such suggestions are not shown. Omitted when everything is editable.
    */
   isSpanEditable?(span: Span): boolean;
+  /**
+   * True when a large change should be made as several small replacements instead of
+   * one big one. Rich editors keep formatting, links and mention chips on the text that
+   * is not touched; replacing everything at once would flatten them.
+   */
+  readonly prefersSmallEdits?: boolean;
   /** Called when the field gains (true) or loses (false) focus: start/stop watching it. */
   setActive(active: boolean): void;
 }

@@ -34,10 +34,12 @@ class LLMProvider(Protocol):
         user: str,
         schema: type[T],
         max_output_tokens: int,
+        timeout_seconds: float,
     ) -> T:
         """One request that returns JSON matching `schema`, parsed and validated.
 
-        Raises LLMError on any failure, including a blocked or truncated response.
+        Raises LLMError on any failure, including a timeout and a blocked or truncated
+        response.
         """
         ...
 

@@ -3,6 +3,8 @@ import { expect, test } from './fixtures';
 
 const underlines = (page: Page) => page.locator('quill-overlay [data-testid="quill-underline"]');
 const card = (page: Page) => page.locator('quill-overlay [data-testid="quill-card"]');
+const badge = (page: Page) => page.locator('quill-overlay [data-testid="quill-badge"]');
+const panel = (page: Page) => page.locator('quill-overlay [data-testid="quill-panel"]');
 
 async function box(locator: Locator) {
   const bounds = await locator.boundingBox();
@@ -336,6 +338,231 @@ test.describe('contenteditable', () => {
 
     await expect(underlines(page)).toHaveCount(0);
     await expect(editable).toHaveText('I saw teh cat.');
+  });
+});
+
+test.describe('badge and panel', () => {
+  test('the badge shows the suggestion count and sits inside the focused field', async ({
+    page,
+  }) => {
+    const textarea = page.getByTestId('textarea');
+    await expect(badge(page)).toBeHidden();
+
+    await textarea.click();
+    await textarea.pressSequentially('I saw teh cat and a wrng dog.');
+    await expect(badge(page)).toHaveText('2');
+
+    const field = await box(textarea);
+    const mark = await box(badge(page));
+    expect(mark.x).toBeGreaterThan(field.x + field.width / 2);
+    expect(mark.x + mark.width).toBeLessThanOrEqual(field.x + field.width);
+    expect(mark.y + mark.height).toBeLessThanOrEqual(field.y + field.height);
+
+    await hoverUnderline(page, underlines(page).first());
+    await card(page).getByTestId('quill-apply').click();
+    await expect(badge(page)).toHaveText('1');
+
+    await textarea.fill('All good here.');
+    await expect(badge(page)).toHaveText('✓');
+
+    // Focus leaves the field: the badge goes away with it.
+    await page.getByRole('heading', { name: 'Quill test page' }).click();
+    await expect(badge(page)).toBeHidden();
+  });
+
+  test('the panel lists suggestions and applies one without taking focus', async ({ page }) => {
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.pressSequentially('I saw teh cat and a wrng dog.');
+    await expect(badge(page)).toHaveText('2');
+
+    await badge(page).click();
+    await expect(panel(page)).toBeVisible();
+    await expect(textarea).toBeFocused();
+    const rows = panel(page).getByTestId('quill-panel-suggestion');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText('teh');
+
+    await rows.first().getByTestId('quill-panel-apply').click();
+
+    await expect(textarea).toHaveValue('I saw the cat and a wrng dog.');
+    await expect(rows).toHaveCount(1);
+    await expect(panel(page)).toContainText('1 suggestion');
+    await expect(textarea).toBeFocused();
+
+    // The panel stays inside the viewport.
+    const bounds = await box(panel(page));
+    const viewport = page.viewportSize();
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.y).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewport?.width ?? 0);
+    expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewport?.height ?? 0);
+
+    await textarea.press('Escape');
+    await expect(panel(page)).toBeHidden();
+  });
+
+  test('the panel shows the detected tone and updates it after typing', async ({ page, api }) => {
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.pressSequentially('hey Dana, wanna meet at 3pm?');
+    await badge(page).click();
+
+    const tones = panel(page).getByTestId('quill-tones');
+    await expect(tones).toContainText('Friendly 80%');
+    await expect(tones).toContainText('Confident 40%');
+    expect(api.toneTexts).toEqual(['hey Dana, wanna meet at 3pm?']);
+
+    await textarea.pressSequentially(' sorry to ask');
+    await expect(tones).toContainText('Unsure 90%');
+    await expect(panel(page)).toBeVisible();
+  });
+
+  test('too little text shows a hint instead of a tone', async ({ page, api }) => {
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.pressSequentially('ok thanks');
+    await badge(page).click();
+    await expect(panel(page)).toContainText('Write a little more to see the tone.');
+    expect(api.toneTexts).toEqual([]);
+  });
+});
+
+test.describe('rewrite', () => {
+  const ORIGINAL = 'hey Dana, wanna meet at 3pm?';
+  const REWRITTEN = 'Hello Dana, want to meet at 3pm?';
+
+  async function previewRewrite(page: Page, tone: string) {
+    await badge(page).click();
+    await panel(page).getByTestId('quill-rewrite-menu').click();
+    await panel(page).getByTestId(`quill-rewrite-${tone}`).click();
+    await expect(panel(page).getByTestId('quill-diff')).toBeVisible();
+  }
+
+  test('previews the rewrite as a diff, and replaces the text only on request', async ({
+    page,
+    api,
+  }) => {
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.pressSequentially(ORIGINAL);
+
+    await previewRewrite(page, 'formal');
+
+    expect(api.rewriteRequests).toEqual([{ text: ORIGINAL, tone: 'formal' }]);
+    const diff = panel(page).getByTestId('quill-diff');
+    await expect(diff.locator('del')).toHaveText(['hey', 'wanna']);
+    await expect(diff.locator('ins')).toHaveText(['Hello', 'want to']);
+    // Nothing has changed yet.
+    await expect(textarea).toHaveValue(ORIGINAL);
+
+    await panel(page).getByTestId('quill-rewrite-accept').click();
+
+    await expect(textarea).toHaveValue(REWRITTEN);
+    await expect(panel(page).getByTestId('quill-diff')).toBeHidden();
+    await expect(textarea).toBeFocused();
+
+    // One undo step brings the original back.
+    await textarea.press('ControlOrMeta+z');
+    await expect(textarea).toHaveValue(ORIGINAL);
+  });
+
+  test('discarding the preview leaves the text alone', async ({ page }) => {
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.pressSequentially(ORIGINAL);
+    await previewRewrite(page, 'friendly');
+
+    await panel(page).getByTestId('quill-rewrite-discard').click();
+
+    await expect(panel(page).getByTestId('quill-diff')).toBeHidden();
+    await expect(textarea).toHaveValue(ORIGINAL);
+    await expect(panel(page).getByTestId('quill-rewrite-menu')).toBeVisible();
+  });
+
+  test('typing while a preview is open drops the preview', async ({ page }) => {
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.pressSequentially(ORIGINAL);
+    await previewRewrite(page, 'formal');
+
+    await textarea.pressSequentially(' Thanks');
+
+    await expect(panel(page).getByTestId('quill-diff')).toBeHidden();
+    await expect(textarea).toHaveValue(`${ORIGINAL} Thanks`);
+  });
+
+  test('explains a rewrite that the API discarded', async ({ page }) => {
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.pressSequentially('hey, the budget is 5000 dollars');
+    await badge(page).click();
+    await panel(page).getByTestId('quill-rewrite-menu').click();
+    await panel(page).getByTestId('quill-rewrite-concise').click();
+
+    await expect(panel(page).getByTestId('quill-rewrite-message')).toContainText(
+      'Quill discarded it',
+    );
+    await expect(textarea).toHaveValue('hey, the budget is 5000 dollars');
+  });
+
+  test('says so when there is nothing to change', async ({ page }) => {
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.pressSequentially('This sentence is fine as it is.');
+    await badge(page).click();
+    await panel(page).getByTestId('quill-rewrite-menu').click();
+    await panel(page).getByTestId('quill-rewrite-formal').click();
+
+    await expect(panel(page).getByTestId('quill-rewrite-message')).toContainText(
+      'already reads as formal',
+    );
+  });
+
+  test('in a rich editor, changes only the words that differ', async ({ page, api }) => {
+    const editable = page.getByTestId('editable-rich');
+    await editable.click();
+    await expect(underlines(page)).toHaveCount(2);
+
+    await previewRewrite(page, 'formal');
+    // The quoted mail is not part of the text that is rewritten.
+    expect(api.rewriteRequests).toEqual([
+      { text: 'Hello teh world\n\nSecond wrng line', tone: 'formal' },
+    ]);
+
+    await panel(page).getByTestId('quill-rewrite-accept').click();
+
+    await expect(panel(page).getByTestId('quill-diff')).toBeHidden();
+    expect(
+      await editable.evaluate((node) =>
+        [...node.children].map((child) => (child as HTMLElement).innerText.trim()),
+      ),
+    ).toEqual([
+      'Hello teh everyone',
+      '',
+      'Another wrng line',
+      'On Monday someone wrote: quoted teh text',
+    ]);
+    // Formatting of the untouched word survives, and so does the line structure.
+    await expect(editable.locator('b')).toHaveText('teh');
+    expect(await editable.evaluate((node) => node.children.length)).toBe(4);
+    // The remaining typos are still underlined, in their new positions.
+    await expect(underlines(page)).toHaveCount(2);
+  });
+
+  test('in a plain contenteditable, replaces the text across several lines', async ({ page }) => {
+    const editable = page.getByTestId('editable');
+    await editable.click();
+    await editable.pressSequentially('hey team');
+    await editable.press('Enter');
+    await editable.pressSequentially('wanna ship the world today?');
+
+    await previewRewrite(page, 'formal');
+    await panel(page).getByTestId('quill-rewrite-accept').click();
+
+    expect(
+      await editable.evaluate((node) => [...node.childNodes].map((child) => child.textContent)),
+    ).toEqual(['Hello team', 'want to ship the everyone today?']);
   });
 });
 

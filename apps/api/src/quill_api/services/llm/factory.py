@@ -25,7 +25,6 @@ def create_provider(settings: Settings) -> LLMProvider | None:
 
         return GeminiProvider(
             settings.llm_api_key.get_secret_value(),
-            timeout_seconds=settings.llm_timeout_seconds,
             thinking_level=settings.llm_thinking_level,
         )
 

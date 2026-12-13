@@ -1,8 +1,21 @@
 import type { Suggestion } from '@quill/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { handleApiRequest } from '../../src/api/backend';
-import { ApiError, checkText, requestOverPort, type PortLike } from '../../src/api/client';
-import { isApiRequestMessage, parseCheckResponse } from '../../src/api/messages';
+import {
+  ApiError,
+  checkText,
+  detectTone,
+  requestOverPort,
+  rewriteText,
+  type PortLike,
+} from '../../src/api/client';
+import {
+  isApiRequestMessage,
+  isApiResponseMessage,
+  parseCheckResponse,
+  parseRewriteResponse,
+  parseToneResponse,
+} from '../../src/api/messages';
 import { getApiBaseUrl, normalizeApiBaseUrl } from '../../src/storage/settings';
 
 const SUGGESTION: Suggestion = {
@@ -81,8 +94,102 @@ describe('message validation', () => {
   });
 });
 
+describe('tone and rewrite messages', () => {
+  it('accepts tone and rewrite requests', () => {
+    expect(isApiRequestMessage({ kind: 'tone', text: 'hi' })).toBe(true);
+    expect(isApiRequestMessage({ kind: 'tone' })).toBe(false);
+    expect(isApiRequestMessage({ kind: 'rewrite', text: 'hi', tone: 'formal' })).toBe(true);
+    expect(isApiRequestMessage({ kind: 'rewrite', text: 'hi', tone: 'angry' })).toBe(false);
+    expect(isApiRequestMessage({ kind: 'rewrite', text: 'hi' })).toBe(false);
+  });
+
+  it('validates a tone body', () => {
+    const tones = [{ label: 'friendly', score: 0.8 }];
+    expect(parseToneResponse({ tones })).toEqual(tones);
+    expect(parseToneResponse({ tones: [] })).toEqual([]);
+    expect(parseToneResponse({})).toBeNull();
+    expect(parseToneResponse({ tones: [{ label: 'grumpy', score: 0.8 }] })).toBeNull();
+    expect(parseToneResponse({ tones: [{ label: 'friendly', score: 1.2 }] })).toBeNull();
+    expect(parseToneResponse({ tones: [{ label: 'friendly', score: '0.8' }] })).toBeNull();
+  });
+
+  it('validates a rewrite body and normalises missing notes to null', () => {
+    expect(parseRewriteResponse({ rewritten: 'Hello.' })).toEqual({
+      rewritten: 'Hello.',
+      notes: null,
+    });
+    expect(parseRewriteResponse({ rewritten: 'Hello.', notes: 'Kept the name.' })).toEqual({
+      rewritten: 'Hello.',
+      notes: 'Kept the name.',
+    });
+    expect(parseRewriteResponse({ rewritten: 5 })).toBeNull();
+    expect(parseRewriteResponse({ rewritten: 'x', notes: 5 })).toBeNull();
+    expect(parseRewriteResponse({})).toBeNull();
+  });
+
+  it('validates response messages of every kind', () => {
+    expect(isApiResponseMessage({ ok: true, kind: 'tone', tones: [] })).toBe(true);
+    expect(isApiResponseMessage({ ok: true, kind: 'rewrite', rewritten: 'x', notes: null })).toBe(
+      true,
+    );
+    expect(isApiResponseMessage({ ok: true, kind: 'rewrite', rewritten: 5, notes: null })).toBe(
+      false,
+    );
+    expect(isApiResponseMessage({ ok: true, kind: 'tone', suggestions: [] })).toBe(false);
+    expect(isApiResponseMessage({ ok: true, kind: 'nope' })).toBe(false);
+    expect(isApiResponseMessage({ ok: false, error: 'rejected', status: 502 })).toBe(true);
+  });
+});
+
 describe('handleApiRequest (service worker side)', () => {
   const signal = new AbortController().signal;
+
+  it('posts a tone request to /v1/tone/detect', async () => {
+    const tones = [{ label: 'unsure', score: 0.9 }];
+    const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(jsonResponse({ tones })));
+    const result = await handleApiRequest(
+      { kind: 'tone', text: 'maybe?' },
+      { baseUrl: 'http://localhost:8000', fetch: fetchMock, signal },
+    );
+
+    expect(result).toEqual({ ok: true, kind: 'tone', tones });
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe('http://localhost:8000/v1/tone/detect');
+    expect(JSON.parse(init?.body as string)).toEqual({ text: 'maybe?' });
+  });
+
+  it('posts a rewrite request to /v1/rewrite', async () => {
+    const fetchMock = vi.fn<typeof fetch>(() =>
+      Promise.resolve(jsonResponse({ rewritten: 'Hello.', notes: null })),
+    );
+    const result = await handleApiRequest(
+      { kind: 'rewrite', text: 'hey', tone: 'formal' },
+      { baseUrl: 'http://localhost:8000', fetch: fetchMock, signal },
+    );
+
+    expect(result).toEqual({ ok: true, kind: 'rewrite', rewritten: 'Hello.', notes: null });
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe('http://localhost:8000/v1/rewrite');
+    expect(JSON.parse(init?.body as string)).toEqual({ text: 'hey', tone: 'formal' });
+  });
+
+  it('reports a discarded rewrite (502) as rejected', async () => {
+    const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(jsonResponse({}, 502)));
+    const result = await handleApiRequest(
+      { kind: 'rewrite', text: 'hey', tone: 'formal' },
+      { baseUrl: 'http://localhost:8000', fetch: fetchMock, signal },
+    );
+    expect(result).toEqual({ ok: false, error: 'rejected', status: 502 });
+  });
+
+  it('reports a body of the wrong shape for the request kind as bad_response', async () => {
+    const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(jsonResponse({ suggestions: [] })));
+    const result = await handleApiRequest(
+      { kind: 'tone', text: 'hi there you' },
+      { baseUrl: 'http://localhost:8000', fetch: fetchMock, signal },
+    );
+    expect(result).toEqual({ ok: false, error: 'bad_response' });
+  });
 
   it('posts JSON to /v1/check and returns the suggestions', async () => {
     const fetchMock = vi.fn<typeof fetch>(() =>
@@ -223,6 +330,50 @@ describe('requestOverPort (content script side)', () => {
     const pending = checkText(() => port, 'teh', new AbortController().signal);
     port.receive({ ok: true, kind: 'check', suggestions: [{ bogus: true }] });
     await expect(pending).rejects.toMatchObject({ code: 'bad_response' });
+  });
+});
+
+describe('typed client calls', () => {
+  function answering(message: unknown) {
+    const port = new FakePort();
+    const connect = () => {
+      queueMicrotask(() => {
+        port.receive(message);
+      });
+      return port;
+    };
+    return { port, connect };
+  }
+  const signal = new AbortController().signal;
+
+  it('detectTone sends a tone request and returns the tones', async () => {
+    const tones = [{ label: 'blunt', score: 0.7 }];
+    const { port, connect } = answering({ ok: true, kind: 'tone', tones });
+    await expect(detectTone(connect, 'Do it now.', signal)).resolves.toEqual(tones);
+    expect(port.posted).toEqual([{ kind: 'tone', text: 'Do it now.' }]);
+  });
+
+  it('rewriteText sends the tone and returns the rewrite', async () => {
+    const { port, connect } = answering({
+      ok: true,
+      kind: 'rewrite',
+      rewritten: 'Please do it now.',
+      notes: null,
+    });
+    await expect(rewriteText(connect, 'Do it now.', 'diplomatic', signal)).resolves.toEqual({
+      rewritten: 'Please do it now.',
+      notes: null,
+    });
+    expect(port.posted).toEqual([{ kind: 'rewrite', text: 'Do it now.', tone: 'diplomatic' }]);
+  });
+
+  it('rejects an answer of another kind', async () => {
+    const { connect } = answering({ ok: true, kind: 'check', suggestions: [] });
+    await expect(detectTone(connect, 'Do it now.', signal)).rejects.toMatchObject({
+      code: 'bad_response',
+    });
+    const other = answering({ ok: true, kind: 'tone', tones: [] });
+    await expect(checkText(other.connect, 'x', signal)).rejects.toBeInstanceOf(ApiError);
   });
 });
 

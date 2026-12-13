@@ -16,16 +16,11 @@ class GeminiProvider:
         self,
         api_key: str,
         *,
-        timeout_seconds: float,
         thinking_level: str | None = None,
         client: Any = None,
     ) -> None:
         """`client` lets tests pass a fake; in production the SDK client is built here."""
-        self._client = client or genai.Client(
-            api_key=api_key,
-            # The SDK takes the timeout in milliseconds.
-            http_options=types.HttpOptions(timeout=int(timeout_seconds * 1000)),
-        )
+        self._client = client or genai.Client(api_key=api_key)
         self._thinking_level = thinking_level
 
     async def generate_json[T: BaseModel](
@@ -36,10 +31,13 @@ class GeminiProvider:
         user: str,
         schema: type[T],
         max_output_tokens: int,
+        timeout_seconds: float,
     ) -> T:
         config = types.GenerateContentConfig(
+            # Per-request timeout. The SDK takes it in milliseconds.
+            http_options=types.HttpOptions(timeout=int(timeout_seconds * 1000)),
             system_instruction=system,
-            # Proofreading must be repeatable: the same text should get the same findings.
+            # Repeatable output: the same text should get the same findings and rewrite.
             temperature=0.0,
             max_output_tokens=max_output_tokens,
             response_mime_type="application/json",

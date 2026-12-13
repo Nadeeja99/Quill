@@ -1,7 +1,23 @@
 """Redis-backed cache. Every operation fails soft: a Redis outage must never fail a request."""
 
+import hashlib
+
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
+
+
+def digest_key(namespace: str, parts: tuple[str, ...]) -> str:
+    """`quill:<namespace>:<sha256 of parts>`.
+
+    Each part is length-prefixed, so ("ab", "c") and ("a", "bc") hash differently. The
+    key holds no user text, only the digest.
+    """
+    digest = hashlib.sha256()
+    for part in parts:
+        data = part.encode("utf-8", "surrogatepass")
+        digest.update(len(data).to_bytes(8, "big"))
+        digest.update(data)
+    return f"quill:{namespace}:{digest.hexdigest()}"
 
 
 class Cache:

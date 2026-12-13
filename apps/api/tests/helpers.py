@@ -72,6 +72,8 @@ class FakeLLM:
 
     def __init__(self) -> None:
         self.items: list[dict[str, Any]] = []
+        # When set, returned as the model's whole answer instead of check suggestions.
+        self.output: dict[str, Any] | None = None
         self.error: Exception | None = None
         self.delay_seconds = 0.0
         self.calls: list[dict[str, Any]] = []
@@ -86,6 +88,7 @@ class FakeLLM:
         user: str,
         schema: type[T],
         max_output_tokens: int,
+        timeout_seconds: float,
     ) -> T:
         self.calls.append(
             {
@@ -94,6 +97,7 @@ class FakeLLM:
                 "user": user,
                 "schema": schema,
                 "max_output_tokens": max_output_tokens,
+                "timeout_seconds": timeout_seconds,
             }
         )
         try:
@@ -103,6 +107,8 @@ class FakeLLM:
             raise
         if self.error:
             raise self.error
+        if self.output is not None:
+            return schema.model_validate(self.output)
         return schema.model_validate({"suggestions": self.items})
 
     async def aclose(self) -> None:

@@ -267,4 +267,113 @@ describe('FieldSession editing', () => {
     await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
     expect(texts()).toEqual(['wrng']);
   });
+
+  describe('applyRewrite', () => {
+    /** An editor that records every replacement it is asked to make. */
+    class RecordingEditor extends FakeEditor {
+      edits: [number, number, string][] = [];
+      refuseFrom = Infinity;
+      constructor(
+        text: string,
+        readonly prefersSmallEdits: boolean,
+      ) {
+        super(text);
+      }
+      override applyReplacement(start: number, end: number, replacement: string): boolean {
+        if (this.edits.length >= this.refuseFrom) return false;
+        this.edits.push([start, end, replacement]);
+        return super.applyReplacement(start, end, replacement);
+      }
+    }
+
+    function rewriteSetup(text: string, prefersSmallEdits: boolean) {
+      const editor = new RecordingEditor(text, prefersSmallEdits);
+      const checkSpy = vi.fn(fakeCheck);
+      const session = new FieldSession(editor, {
+        check: checkSpy,
+        cache: new SuggestionCache(),
+        onChange: vi.fn(),
+      });
+      return { editor, session, checkSpy };
+    }
+
+    const ORIGINAL = 'hey Dana, teh call is at 3pm.\nsee you there';
+    const REWRITTEN = 'Hello Dana, the call is at 3pm.\nI will see you there';
+
+    it('makes one edit over the changed range in a plain text control', () => {
+      const { editor, session } = rewriteSetup(ORIGINAL, false);
+
+      expect(session.applyRewrite(ORIGINAL, REWRITTEN)).toBe('applied');
+
+      expect(editor.text).toBe(REWRITTEN);
+      expect(editor.edits).toHaveLength(1);
+      const [start, end] = editor.edits[0] ?? [];
+      // Only the part between the first and the last difference is replaced.
+      expect(start).toBe(0);
+      expect(end).toBe(ORIGINAL.indexOf('see you'));
+    });
+
+    it('makes one edit per changed phrase, last first, in a rich editor', () => {
+      const { editor, session } = rewriteSetup(ORIGINAL, true);
+
+      expect(session.applyRewrite(ORIGINAL, REWRITTEN)).toBe('applied');
+
+      expect(editor.text).toBe(REWRITTEN);
+      expect(editor.edits.length).toBeGreaterThan(1);
+      const starts = editor.edits.map(([start]) => start);
+      expect(starts).toEqual([...starts].sort((a, b) => b - a));
+      // No edit touches a line break or is an empty range.
+      for (const [start, end, replacement] of editor.edits) {
+        expect(end).toBeGreaterThan(start);
+        expect(ORIGINAL.slice(start, end)).not.toContain('\n');
+        expect(replacement).not.toContain('\n');
+      }
+    });
+
+    it('re-checks the new text at once', async () => {
+      const { session, checkSpy } = rewriteSetup(ORIGINAL, false);
+      session.applyRewrite(ORIGINAL, REWRITTEN);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(checkSpy).toHaveBeenCalledTimes(1);
+      expect(checkSpy.mock.calls[0]?.[0]).toContain('Hello Dana');
+    });
+
+    it('refuses when the text changed since the rewrite was requested', () => {
+      const { editor, session } = rewriteSetup(ORIGINAL, false);
+      editor.text = `${ORIGINAL} PS: thanks`;
+
+      expect(session.applyRewrite(ORIGINAL, REWRITTEN)).toBe('stale');
+
+      expect(editor.edits).toEqual([]);
+      expect(editor.text).toBe(`${ORIGINAL} PS: thanks`);
+    });
+
+    it('does nothing when the rewrite equals the text', () => {
+      const { editor, session } = rewriteSetup(ORIGINAL, true);
+      expect(session.applyRewrite(ORIGINAL, ORIGINAL)).toBe('applied');
+      expect(editor.edits).toEqual([]);
+    });
+
+    it('reports failure and stops when the editor refuses an edit', () => {
+      const { editor, session } = rewriteSetup(ORIGINAL, true);
+      editor.refuseFrom = 1;
+
+      expect(session.applyRewrite(ORIGINAL, REWRITTEN)).toBe('failed');
+
+      expect(editor.edits).toHaveLength(1);
+    });
+
+    it('stops when the editor changes the text in an unexpected way', () => {
+      const { editor, session } = rewriteSetup(ORIGINAL, true);
+      const apply = editor.applyReplacement.bind(editor);
+      editor.applyReplacement = (start, end, replacement) => {
+        const done = apply(start, end, replacement);
+        editor.text += ' [autoformatted]';
+        return done;
+      };
+
+      expect(session.applyRewrite(ORIGINAL, REWRITTEN)).toBe('failed');
+      expect(editor.edits).toHaveLength(1);
+    });
+  });
 });

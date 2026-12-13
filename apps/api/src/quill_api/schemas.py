@@ -7,6 +7,8 @@ from pydantic import BaseModel, Field
 
 SuggestionType = Literal["spelling", "grammar", "punctuation", "clarity", "style"]
 SuggestionSource = Literal["rules", "llm"]
+ToneLabel = Literal["formal", "friendly", "confident", "unsure", "blunt", "neutral"]
+RewriteTone = Literal["formal", "friendly", "confident", "concise", "diplomatic", "persuasive"]
 
 
 class HealthResponse(BaseModel):
@@ -40,3 +42,30 @@ class Suggestion(BaseModel):
 
 class CheckResponse(BaseModel):
     suggestions: list[Suggestion]
+
+
+class ToneDetectRequest(BaseModel):
+    text: str
+
+
+class ToneScore(BaseModel):
+    label: ToneLabel
+    score: float = Field(ge=0.0, le=1.0, description="How strongly the text shows this tone.")
+
+
+class ToneDetectResponse(BaseModel):
+    tones: list[ToneScore] = Field(
+        description="Strongest first, at most three. Empty when the text is too short to judge."
+    )
+
+
+class RewriteRequest(BaseModel):
+    text: str
+    tone: RewriteTone
+
+
+class RewriteResponse(BaseModel):
+    rewritten: str
+    notes: str | None = Field(
+        default=None, description="Set only when the model could not fully follow the request."
+    )

@@ -1,7 +1,6 @@
 """The /check pipeline: cache lookup, rules + LLM in parallel, validation, merge, cache."""
 
 import asyncio
-import hashlib
 import logging
 import time
 from contextlib import suppress
@@ -21,7 +20,7 @@ from quill_api.prompts.check import (
     build_user_prompt,
 )
 from quill_api.schemas import CheckResponse, Suggestion
-from quill_api.services.cache import Cache
+from quill_api.services.cache import Cache, digest_key
 from quill_api.services.languagetool import DEFAULT_LANGUAGE, LanguageToolClient
 from quill_api.services.llm.base import LLMError, LLMProvider
 
@@ -33,17 +32,8 @@ PIPELINE_VERSION = "2"
 
 
 def cache_key(text: str, language: str, variant: tuple[str, ...]) -> str:
-    """sha256 over the text, the language and everything else that shapes the result.
-
-    Each part is length-prefixed, so ("ab", "c") and ("a", "bc") hash differently. The
-    key holds no user text, only the digest.
-    """
-    digest = hashlib.sha256()
-    for part in (PIPELINE_VERSION, PROMPT_VERSION, *variant, language, text):
-        data = part.encode("utf-8", "surrogatepass")
-        digest.update(len(data).to_bytes(8, "big"))
-        digest.update(data)
-    return f"quill:check:{digest.hexdigest()}"
+    """sha256 over the text, the language and everything else that shapes the result."""
+    return digest_key("check", (PIPELINE_VERSION, PROMPT_VERSION, *variant, language, text))
 
 
 @dataclass(frozen=True)
@@ -169,6 +159,7 @@ class CheckPipeline:
                     user=build_user_prompt(text, None if language == "auto" else language),
                     schema=LLMCheckOutput,
                     max_output_tokens=MAX_OUTPUT_TOKENS,
+                    timeout_seconds=self._llm_timeout_seconds,
                 )
         except TimeoutError:
             logger.warning("llm check failed reason=timeout")

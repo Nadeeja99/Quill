@@ -11,6 +11,31 @@ const TYPOS: Record<string, string> = {
   recieve: 'receive',
 };
 
+// The stub "rewrites" by swapping a few fixed words, whatever tone is asked for.
+const REWRITES: [RegExp, string][] = [
+  [/\bhey\b/g, 'Hello'],
+  [/\bwanna\b/g, 'want to'],
+  [/\bworld\b/g, 'everyone'],
+  [/\bSecond\b/g, 'Another'],
+];
+
+function rewrite(text: string): string {
+  return REWRITES.reduce(
+    (result, [pattern, replacement]) => result.replace(pattern, replacement),
+    text,
+  );
+}
+
+function detectTones(text: string) {
+  if ((text.match(/\w+/g) ?? []).length < 3) return [];
+  return /sorry/i.test(text)
+    ? [{ label: 'unsure', score: 0.9 }]
+    : [
+        { label: 'friendly', score: 0.8 },
+        { label: 'confident', score: 0.4 },
+      ];
+}
+
 const TEST_PAGE = fileURLToPath(new URL('./fixtures/test-page.html', import.meta.url));
 
 export interface StubApi {
@@ -18,6 +43,10 @@ export interface StubApi {
   url: string;
   /** The `text` of every /v1/check request received, in order. */
   checkedTexts: string[];
+  /** Every /v1/rewrite request received, in order. */
+  rewriteRequests: { text: string; tone: string }[];
+  /** The `text` of every /v1/tone/detect request received, in order. */
+  toneTexts: string[];
   close(): Promise<void>;
 }
 
@@ -49,6 +78,8 @@ async function readBody(request: IncomingMessage): Promise<string> {
 
 export async function startStubApi(): Promise<StubApi> {
   const checkedTexts: string[] = [];
+  const rewriteRequests: { text: string; tone: string }[] = [];
+  const toneTexts: string[] = [];
 
   const server = createServer((request, response) => {
     void (async () => {
@@ -72,6 +103,26 @@ export async function startStubApi(): Promise<StubApi> {
         response.end(JSON.stringify({ suggestions: findTypos(body.text) }));
         return;
       }
+      if (request.method === 'POST' && url.pathname === '/v1/tone/detect') {
+        const body = JSON.parse(await readBody(request)) as { text: string };
+        toneTexts.push(body.text);
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify({ tones: detectTones(body.text) }));
+        return;
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/rewrite') {
+        const body = JSON.parse(await readBody(request)) as { text: string; tone: string };
+        rewriteRequests.push(body);
+        // A text that mentions "budget" stands for a rewrite the API discards.
+        if (body.text.includes('budget')) {
+          response.writeHead(502, { 'Content-Type': 'application/json' });
+          response.end(JSON.stringify({ detail: 'rewrite discarded' }));
+          return;
+        }
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify({ rewritten: rewrite(body.text), notes: null }));
+        return;
+      }
       response.writeHead(404).end();
     })();
   });
@@ -82,6 +133,8 @@ export async function startStubApi(): Promise<StubApi> {
   return {
     url: `http://127.0.0.1:${port}`,
     checkedTexts,
+    rewriteRequests,
+    toneTexts,
     close: () =>
       new Promise((resolve, reject) => {
         server.close((error) => {

@@ -47,6 +47,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/rewrite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rewrite
+         * @description The text rewritten in the requested tone. Meaning, names, numbers, dates, URLs
+         *     and line breaks are preserved; a result that changes a number, URL or line break is
+         *     rejected with 502 instead of being returned.
+         */
+        post: operations["rewrite_v1_rewrite_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tone/detect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Detect Tone
+         * @description How the text sounds: up to three tones, strongest first. Returns an empty list
+         *     for text that is too short to judge.
+         */
+        post: operations["detect_tone_v1_tone_detect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -87,6 +130,26 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** RewriteRequest */
+        RewriteRequest: {
+            /** Text */
+            text: string;
+            /**
+             * Tone
+             * @enum {string}
+             */
+            tone: "formal" | "friendly" | "confident" | "concise" | "diplomatic" | "persuasive";
+        };
+        /** RewriteResponse */
+        RewriteResponse: {
+            /**
+             * Notes
+             * @description Set only when the model could not fully follow the request.
+             */
+            notes?: string | null;
+            /** Rewritten */
+            rewritten: string;
+        };
         /** Suggestion */
         Suggestion: {
             /** Confidence */
@@ -119,6 +182,32 @@ export interface components {
              * @enum {string}
              */
             type: "spelling" | "grammar" | "punctuation" | "clarity" | "style";
+        };
+        /** ToneDetectRequest */
+        ToneDetectRequest: {
+            /** Text */
+            text: string;
+        };
+        /** ToneDetectResponse */
+        ToneDetectResponse: {
+            /**
+             * Tones
+             * @description Strongest first, at most three. Empty when the text is too short to judge.
+             */
+            tones: components["schemas"]["ToneScore"][];
+        };
+        /** ToneScore */
+        ToneScore: {
+            /**
+             * Label
+             * @enum {string}
+             */
+            label: "formal" | "friendly" | "confident" | "unsure" | "blunt" | "neutral";
+            /**
+             * Score
+             * @description How strongly the text shows this tone.
+             */
+            score: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -201,6 +290,107 @@ export interface operations {
                 };
             };
             /** @description The grammar engine is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    rewrite_v1_rewrite_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RewriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RewriteResponse"];
+                };
+            };
+            /** @description Text is longer than the configured maximum. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The rewrite broke a hard rule and was discarded. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The LLM is not configured or did not answer. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    detect_tone_v1_tone_detect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToneDetectRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToneDetectResponse"];
+                };
+            };
+            /** @description Text is longer than the configured maximum. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The LLM is not configured or did not answer. */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -93,6 +93,57 @@
         "title": "HealthResponse",
         "type": "object"
       },
+      "RewriteRequest": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "tone": {
+            "enum": [
+              "formal",
+              "friendly",
+              "confident",
+              "concise",
+              "diplomatic",
+              "persuasive"
+            ],
+            "title": "Tone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "tone"
+        ],
+        "title": "RewriteRequest",
+        "type": "object"
+      },
+      "RewriteResponse": {
+        "properties": {
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set only when the model could not fully follow the request.",
+            "title": "Notes"
+          },
+          "rewritten": {
+            "title": "Rewritten",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rewritten"
+        ],
+        "title": "RewriteResponse",
+        "type": "object"
+      },
       "Suggestion": {
         "properties": {
           "confidence": {
@@ -159,6 +210,65 @@
           "source"
         ],
         "title": "Suggestion",
+        "type": "object"
+      },
+      "ToneDetectRequest": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "ToneDetectRequest",
+        "type": "object"
+      },
+      "ToneDetectResponse": {
+        "properties": {
+          "tones": {
+            "description": "Strongest first, at most three. Empty when the text is too short to judge.",
+            "items": {
+              "$ref": "#/components/schemas/ToneScore"
+            },
+            "title": "Tones",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tones"
+        ],
+        "title": "ToneDetectResponse",
+        "type": "object"
+      },
+      "ToneScore": {
+        "properties": {
+          "label": {
+            "enum": [
+              "formal",
+              "friendly",
+              "confident",
+              "unsure",
+              "blunt",
+              "neutral"
+            ],
+            "title": "Label",
+            "type": "string"
+          },
+          "score": {
+            "description": "How strongly the text shows this tone.",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "score"
+        ],
+        "title": "ToneScore",
         "type": "object"
       },
       "ValidationError": {
@@ -276,6 +386,105 @@
         "summary": "Check",
         "tags": [
           "check"
+        ]
+      }
+    },
+    "/v1/rewrite": {
+      "post": {
+        "description": "The text rewritten in the requested tone. Meaning, names, numbers, dates, URLs\nand line breaks are preserved; a result that changes a number, URL or line break is\nrejected with 502 instead of being returned.",
+        "operationId": "rewrite_v1_rewrite_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RewriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewriteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "413": {
+            "description": "Text is longer than the configured maximum."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "The rewrite broke a hard rule and was discarded."
+          },
+          "503": {
+            "description": "The LLM is not configured or did not answer."
+          }
+        },
+        "summary": "Rewrite",
+        "tags": [
+          "rewrite"
+        ]
+      }
+    },
+    "/v1/tone/detect": {
+      "post": {
+        "description": "How the text sounds: up to three tones, strongest first. Returns an empty list\nfor text that is too short to judge.",
+        "operationId": "detect_tone_v1_tone_detect_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToneDetectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToneDetectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "413": {
+            "description": "Text is longer than the configured maximum."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "The LLM is not configured or did not answer."
+          }
+        },
+        "summary": "Detect Tone",
+        "tags": [
+          "tone"
         ]
       }
     }
