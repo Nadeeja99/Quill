@@ -1,0 +1,3 @@
+# Same rules as the API, so one `ruff check` style covers both.
+extend = "../apps/api/pyproject.toml"
+src = ["."]

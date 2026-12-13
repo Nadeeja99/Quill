@@ -22,7 +22,10 @@
     "gen:types": "pnpm --filter @quill/shared generate",
     "api:lint": "cd apps/api && uv run ruff check . && uv run ruff format --check . && uv run mypy",
     "api:test": "cd apps/api && uv run pytest",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm api:lint && pnpm api:test"
+    "eval": "uv run --project apps/api python eval/run_eval.py",
+    "eval:lint": "cd apps/api && uv run ruff check ../../eval && uv run ruff format --check ../../eval && uv run mypy ../../eval",
+    "eval:test": "cd apps/api && uv run pytest -c pyproject.toml ../../eval",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm api:lint && pnpm api:test && pnpm eval:lint && pnpm eval:test"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",

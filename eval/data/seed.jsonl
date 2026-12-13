@@ -1,0 +1,30 @@
+{"input": "I recieved your mesage yesterday.", "expected_corrected": "I received your message yesterday."}
+{"input": "She dont like coffee.", "expected_corrected": "She doesn't like coffee."}
+{"input": "Their going to the park after lunch.", "expected_corrected": "They're going to the park after lunch."}
+{"input": "He have two brothers and one sister.", "expected_corrected": "He has two brothers and one sister."}
+{"input": "We was waiting for the bus for an hour.", "expected_corrected": "We were waiting for the bus for an hour."}
+{"input": "This is a example of a common mistake.", "expected_corrected": "This is an example of a common mistake."}
+{"input": "I look forward to hear from you soon.", "expected_corrected": "I look forward to hearing from you soon."}
+{"input": "The the report is due on Friday.", "expected_corrected": "The report is due on Friday."}
+{"input": "Its a beautiful day outside.", "expected_corrected": "It's a beautiful day outside."}
+{"input": "Can you send me the adress of the office?", "expected_corrected": "Can you send me the address of the office?"}
+{"input": "I should of called you earlier.", "expected_corrected": "I should have called you earlier."}
+{"input": "The informations you sent were very useful.", "expected_corrected": "The information you sent was very useful."}
+{"input": "He go to the gym every morning.", "expected_corrected": "He goes to the gym every morning."}
+{"input": "I have went to that restaurant before.", "expected_corrected": "I have gone to that restaurant before."}
+{"input": "Please find the attached file for you're review.", "expected_corrected": "Please find the attached file for your review."}
+{"input": "I am agree with your proposal.", "expected_corrected": "I agree with your proposal."}
+{"input": "That is definately the best option we have.", "expected_corrected": "That is definitely the best option we have."}
+{"input": "Me and him went to the store yesterday.", "expected_corrected": "He and I went to the store yesterday."}
+{"input": "Thank you for you help with the project.", "expected_corrected": "Thank you for your help with the project."}
+{"input": "I didn't knew that the office was closed.", "expected_corrected": "I didn't know that the office was closed."}
+{"input": "There is many reasons to update the software.", "expected_corrected": "There are many reasons to update the software."}
+{"input": "Great job 🎉 on the anouncement, everyone!", "expected_corrected": "Great job 🎉 on the announcement, everyone!"}
+{"input": "Yesterday I seen a accident on the hihgway.", "expected_corrected": "Yesterday I saw an accident on the highway."}
+{"input": "However I think we should wait.", "expected_corrected": "However, I think we should wait."}
+{"input": "The quarterly report is attached, and I am happy to answer any questions.", "expected_corrected": "The quarterly report is attached, and I am happy to answer any questions."}
+{"input": "Dr. Silva will arrive at 9:30 a.m. on 14 March 2026.", "expected_corrected": "Dr. Silva will arrive at 9:30 a.m. on 14 March 2026."}
+{"input": "Please visit https://example.com/docs for the full API reference.", "expected_corrected": "Please visit https://example.com/docs for the full API reference."}
+{"input": "Kubernetes and PostgreSQL are both running on the new cluster.", "expected_corrected": "Kubernetes and PostgreSQL are both running on the new cluster."}
+{"input": "Neither the manager nor the employees were aware of the change.", "expected_corrected": "Neither the manager nor the employees were aware of the change."}
+{"input": "She said that she would call me back before noon.", "expected_corrected": "She said that she would call me back before noon."}
