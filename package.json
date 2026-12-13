@@ -1,0 +1,36 @@
+{
+  "name": "quill",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Quill — a writing assistant: browser extension + grammar/tone API",
+  "type": "module",
+  "packageManager": "pnpm@12.16.1",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @quill/extension dev",
+    "build": "pnpm --filter @quill/extension build",
+    "build:firefox": "pnpm --filter @quill/extension build:firefox",
+    "build:edge": "pnpm --filter @quill/extension build:edge",
+    "test-page": "pnpm --filter @quill/extension test-page",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "gen:types": "pnpm --filter @quill/shared generate",
+    "api:lint": "cd apps/api && uv run ruff check . && uv run ruff format --check . && uv run mypy",
+    "api:test": "cd apps/api && uv run pytest",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm api:lint && pnpm api:test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.0.0",
+    "prettier": "^3.10.2",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.75.0"
+  }
+}

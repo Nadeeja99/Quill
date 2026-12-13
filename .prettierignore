@@ -1,0 +1,13 @@
+node_modules
+.output
+.wxt
+dist
+.venv
+pnpm-lock.yaml
+uv.lock
+playwright-report
+test-results
+packages/shared/openapi.json
+packages/shared/src/generated.ts
+apps/api
+*.jsonl

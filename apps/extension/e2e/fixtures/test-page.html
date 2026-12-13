@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Quill test page</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 720px;
+        margin: 32px auto;
+        padding: 0 16px;
+        line-height: 1.5;
+      }
+      label {
+        display: block;
+        margin: 20px 0 6px;
+        font-weight: 600;
+      }
+      textarea,
+      input,
+      [contenteditable] {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px;
+        font: inherit;
+        border: 1px solid #999;
+        border-radius: 6px;
+      }
+      textarea,
+      [contenteditable] {
+        min-height: 110px;
+      }
+      .note {
+        color: #555;
+        font-size: 13px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Quill test page</h1>
+    <p class="note">Fields marked “never read” must not trigger Quill.</p>
+
+    <label for="textarea">Textarea</label>
+    <textarea id="textarea" data-testid="textarea"></textarea>
+
+    <label for="text-input">Text input</label>
+    <input id="text-input" type="text" data-testid="text-input" />
+
+    <label for="email-input">Email input</label>
+    <input id="email-input" type="email" data-testid="email-input" />
+
+    <label id="editable-label">contenteditable</label>
+    <div
+      id="editable"
+      contenteditable="true"
+      role="textbox"
+      aria-labelledby="editable-label"
+      data-testid="editable"
+    ></div>
+
+    <h2>Never read</h2>
+
+    <label for="password">Password</label>
+    <input id="password" type="password" data-testid="password" />
+
+    <label for="card">Card number (autocomplete="cc-number")</label>
+    <input id="card" type="text" autocomplete="cc-number" data-testid="card" />
+
+    <label for="otp">One-time code (autocomplete="one-time-code")</label>
+    <input id="otp" type="text" autocomplete="one-time-code" data-testid="otp" />
+
+    <section data-quill-ignore>
+      <label for="ignored">Textarea inside data-quill-ignore</label>
+      <textarea id="ignored" data-testid="ignored"></textarea>
+    </section>
+  </body>
+</html>

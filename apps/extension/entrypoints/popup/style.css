@@ -1,0 +1,28 @@
+:root {
+  color-scheme: light dark;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  font-size: 14px;
+}
+
+body {
+  margin: 0;
+}
+
+.popup {
+  width: 300px;
+  padding: 16px;
+}
+
+.popup h1 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.popup p {
+  margin: 0;
+  line-height: 1.4;
+}

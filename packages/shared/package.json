@@ -1,0 +1,18 @@
+{
+  "name": "@quill/shared",
+  "private": true,
+  "version": "0.1.0",
+  "description": "API contract types shared by the Quill extension, generated from the FastAPI OpenAPI schema",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "generate": "node scripts/generate.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.13.0",
+    "typescript": "~5.9.3"
+  }
+}
