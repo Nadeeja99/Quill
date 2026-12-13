@@ -223,7 +223,7 @@ async def test_cache_can_be_switched_off(redis: FakeAsyncRedis) -> None:
         await check(client)
         await check(client)
     assert route.call_count == 2
-    assert await redis.keys("*") == []
+    assert await redis.keys("quill:check:*") == []
 
 
 @respx.mock

@@ -1,5 +1,6 @@
 """Gemini provider, using Google's official `google-genai` SDK."""
 
+import asyncio
 from typing import Any
 
 from google import genai
@@ -34,8 +35,6 @@ class GeminiProvider:
         timeout_seconds: float,
     ) -> T:
         config = types.GenerateContentConfig(
-            # Per-request timeout. The SDK takes it in milliseconds.
-            http_options=types.HttpOptions(timeout=int(timeout_seconds * 1000)),
             system_instruction=system,
             # Repeatable output: the same text should get the same findings and rewrite.
             temperature=0.0,
@@ -49,9 +48,15 @@ class GeminiProvider:
             )
 
         try:
-            response = await self._client.aio.models.generate_content(
-                model=model, contents=user, config=config
-            )
+            # The time limit is kept on this side. The SDK's own `http_options.timeout`
+            # is also sent to Google as a server deadline, and the API answers 400 to
+            # any deadline under 10 seconds.
+            async with asyncio.timeout(timeout_seconds):
+                response = await self._client.aio.models.generate_content(
+                    model=model, contents=user, config=config
+                )
+        except TimeoutError:
+            raise LLMError("request timed out") from None
         except errors.APIError as exc:
             # `from None`: the SDK error can carry the request, which holds user text.
             raise LLMError("provider returned an error", status_code=exc.code) from None

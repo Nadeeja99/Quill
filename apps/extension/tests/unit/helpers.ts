@@ -31,3 +31,50 @@ export function suggestionFor(
 export async function flushPromises(): Promise<void> {
   for (let i = 0; i < 5; i++) await Promise.resolve();
 }
+
+type ChangeListener = (changes: Record<string, unknown>, areaName: string) => void;
+
+/** An in-memory `storage.sync` with its `onChanged` event. */
+export class FakeStorage {
+  data: Record<string, unknown>;
+  /** When set, every read and write rejects with it. */
+  failure: Error | null = null;
+  private listeners = new Set<ChangeListener>();
+
+  constructor(initial: Record<string, unknown> = {}) {
+    this.data = { ...initial };
+  }
+
+  readonly changed = {
+    addListener: (listener: ChangeListener): void => {
+      this.listeners.add(listener);
+    },
+    removeListener: (listener: ChangeListener): void => {
+      this.listeners.delete(listener);
+    },
+  };
+
+  get listenerCount(): number {
+    return this.listeners.size;
+  }
+
+  get = (keys: string | string[]): Promise<Record<string, unknown>> => {
+    if (this.failure) return Promise.reject(this.failure);
+    const wanted = typeof keys === 'string' ? [keys] : keys;
+    return Promise.resolve(
+      Object.fromEntries(
+        wanted.filter((key) => key in this.data).map((key) => [key, this.data[key]]),
+      ),
+    );
+  };
+
+  set = (items: Record<string, unknown>): Promise<void> => {
+    if (this.failure) return Promise.reject(this.failure);
+    Object.assign(this.data, items);
+    const changes = Object.fromEntries(
+      Object.entries(items).map(([key, newValue]) => [key, { newValue }]),
+    );
+    for (const listener of this.listeners) listener(changes, 'sync');
+    return Promise.resolve();
+  };
+}

@@ -220,7 +220,8 @@ async def test_nothing_is_cached_and_no_text_is_logged(
         fake_llm.output = {"rewritten": REWRITTEN.replace("3pm", "4pm")}
         await rewrite_client.post("/v1/rewrite", json={"text": TEXT, "tone": "formal"})
 
-    assert await redis.keys("*") == []
+    # Only the rate-limit counter is in Redis: no copy of the text or the rewrite.
+    assert [key for key in await redis.keys("*") if "quill:rl:" not in str(key)] == []
     assert len(fake_llm.calls) == 2
     logged = "\n".join(record.getMessage() for record in caplog.records)
     for fragment in ("Dana", "example.com", "unable", "3pm", "4pm"):

@@ -47,6 +47,8 @@ export interface StubApi {
   rewriteRequests: { text: string; tone: string }[];
   /** The `text` of every /v1/tone/detect request received, in order. */
   toneTexts: string[];
+  /** The X-Client-Id header of every /v1/* request received, in order (null when absent). */
+  clientIds: (string | null)[];
   close(): Promise<void>;
 }
 
@@ -80,6 +82,7 @@ export async function startStubApi(): Promise<StubApi> {
   const checkedTexts: string[] = [];
   const rewriteRequests: { text: string; tone: string }[] = [];
   const toneTexts: string[] = [];
+  const clientIds: (string | null)[] = [];
 
   const server = createServer((request, response) => {
     void (async () => {
@@ -95,6 +98,23 @@ export async function startStubApi(): Promise<StubApi> {
         response.writeHead(200, headers);
         response.end(await readFile(TEST_PAGE));
         return;
+      }
+      if (request.method === 'GET' && url.pathname === '/health') {
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.end(
+          JSON.stringify({
+            status: 'ok',
+            version: 'stub',
+            languagetool: true,
+            redis: true,
+            llm_configured: true,
+          }),
+        );
+        return;
+      }
+      if (url.pathname.startsWith('/v1/')) {
+        const header = request.headers['x-client-id'];
+        clientIds.push(typeof header === 'string' ? header : null);
       }
       if (request.method === 'POST' && url.pathname === '/v1/check') {
         const body = JSON.parse(await readBody(request)) as { text: string };
@@ -135,12 +155,16 @@ export async function startStubApi(): Promise<StubApi> {
     checkedTexts,
     rewriteRequests,
     toneTexts,
+    clientIds,
     close: () =>
       new Promise((resolve, reject) => {
         server.close((error) => {
           if (error) reject(error);
           else resolve();
         });
+        // The browser keeps connections open between requests; without this, close()
+        // waits for them.
+        server.closeAllConnections();
       }),
   };
 }

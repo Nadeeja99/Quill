@@ -26,6 +26,8 @@ export interface SessionDeps {
   cache: SuggestionCache;
   /** Called whenever suggestions or status changed and the UI should redraw. */
   onChange(): void;
+  /** True for a suggestion the user has opted out of (e.g. a word in their dictionary). */
+  isSuppressed?(suggestion: Suggestion): boolean;
   debounceMs?: number;
 }
 
@@ -76,6 +78,7 @@ export class FieldSession {
       (s) =>
         matchesOriginal(this.text, s) &&
         !this.ignored.has(ignoreKey(s)) &&
+        !(this.deps.isSuppressed?.(s) ?? false) &&
         (this.editor.isSpanEditable?.(s) ?? true),
     );
   }

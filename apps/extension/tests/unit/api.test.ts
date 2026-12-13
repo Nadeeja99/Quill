@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { handleApiRequest } from '../../src/api/backend';
 import {
   ApiError,
+  checkHealth,
   checkText,
   detectTone,
   requestOverPort,
@@ -330,6 +331,99 @@ describe('requestOverPort (content script side)', () => {
     const pending = checkText(() => port, 'teh', new AbortController().signal);
     port.receive({ ok: true, kind: 'check', suggestions: [{ bogus: true }] });
     await expect(pending).rejects.toMatchObject({ code: 'bad_response' });
+  });
+});
+
+describe('health and client id', () => {
+  const signal = new AbortController().signal;
+  const HEALTH = {
+    status: 'ok',
+    version: '0.1.0',
+    languagetool: true,
+    redis: true,
+    llm_configured: false,
+  };
+
+  it('accepts a health request', () => {
+    expect(isApiRequestMessage({ kind: 'health' })).toBe(true);
+  });
+
+  it('GETs /health without a body and maps the answer', async () => {
+    const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(jsonResponse(HEALTH)));
+    const result = await handleApiRequest(
+      { kind: 'health' },
+      { baseUrl: 'http://localhost:8000', fetch: fetchMock, signal },
+    );
+
+    expect(result).toEqual({
+      ok: true,
+      kind: 'health',
+      languagetool: true,
+      redis: true,
+      llmConfigured: false,
+    });
+    expect(isApiResponseMessage(result)).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe('http://localhost:8000/health');
+    expect(init?.method).toBe('GET');
+    expect(init?.body).toBeUndefined();
+  });
+
+  it('reports something that is not the Quill API as bad_response', async () => {
+    const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(jsonResponse({ hello: 'world' })));
+    const result = await handleApiRequest(
+      { kind: 'health' },
+      { baseUrl: 'http://localhost:8000', fetch: fetchMock, signal },
+    );
+    expect(result).toEqual({ ok: false, error: 'bad_response' });
+  });
+
+  it('sends the client id on every request when there is one', async () => {
+    const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(jsonResponse({ suggestions: [] })));
+    await handleApiRequest(
+      { kind: 'check', text: 'x' },
+      { baseUrl: 'http://localhost:8000', fetch: fetchMock, signal, clientId: 'client-123456' },
+    );
+    await handleApiRequest(
+      { kind: 'check', text: 'x' },
+      { baseUrl: 'http://localhost:8000', fetch: fetchMock, signal, clientId: null },
+    );
+
+    expect(fetchMock.mock.calls[0]?.[1]?.headers).toEqual({
+      'X-Client-Id': 'client-123456',
+      'Content-Type': 'application/json',
+    });
+    expect(fetchMock.mock.calls[1]?.[1]?.headers).toEqual({ 'Content-Type': 'application/json' });
+  });
+
+  it('checkHealth resolves to null instead of throwing when the API is unreachable', async () => {
+    const port = new FakePort();
+    const connect = () => {
+      queueMicrotask(() => {
+        port.receive({ ok: false, error: 'network' });
+      });
+      return port;
+    };
+    await expect(checkHealth(connect, signal)).resolves.toBeNull();
+
+    const up = new FakePort();
+    const connectUp = () => {
+      queueMicrotask(() => {
+        up.receive({
+          ok: true,
+          kind: 'health',
+          languagetool: true,
+          redis: false,
+          llmConfigured: true,
+        });
+      });
+      return up;
+    };
+    await expect(checkHealth(connectUp, signal)).resolves.toEqual({
+      languagetool: true,
+      redis: false,
+      llmConfigured: true,
+    });
   });
 });
 

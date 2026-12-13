@@ -86,8 +86,8 @@ async def test_requests_schema_constrained_json() -> None:
     assert config.temperature == 0.0
     assert config.max_output_tokens == 123
     assert config.thinking_config is None
-    assert config.http_options is not None
-    assert config.http_options.timeout == 8000  # milliseconds
+    # No SDK timeout: it would be sent on as a server deadline (see the provider).
+    assert config.http_options is None
 
 
 async def test_thinking_level_is_sent_when_configured() -> None:
@@ -129,10 +129,16 @@ async def test_api_error_keeps_the_status_code_and_drops_the_details() -> None:
 
 
 async def test_transport_failure_is_an_llm_error() -> None:
-    with pytest.raises(LLMError, match=r"request failed \(TimeoutError\)") as caught:
-        await ask(provider(FakeSdkClient(error=TimeoutError("sekret"))))
+    with pytest.raises(LLMError, match=r"request failed \(ConnectionError\)") as caught:
+        await ask(provider(FakeSdkClient(error=ConnectionError("sekret"))))
     assert "sekret" not in str(caught.value)
     assert caught.value.status_code is None
+
+
+async def test_a_timeout_inside_the_sdk_is_reported_as_a_timeout() -> None:
+    with pytest.raises(LLMError, match="request timed out") as caught:
+        await ask(provider(FakeSdkClient(error=TimeoutError("sekret"))))
+    assert "sekret" not in str(caught.value)
 
 
 async def test_aclose_closes_the_sdk_client() -> None:
@@ -186,6 +192,7 @@ class _GeminiStub(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         length = int(self.headers.get("Content-Length", "0"))
         self.server.requests.append((self.path, json.loads(self.rfile.read(length))))
+        self.server.header_names.append({name.lower() for name in self.headers})
         time.sleep(self.server.delay_seconds)
         status = self.server.status
         if status == 200:
@@ -215,6 +222,7 @@ class _StubServer(ThreadingHTTPServer):
     def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), _GeminiStub)
         self.requests: list[tuple[str, dict[str, Any]]] = []
+        self.header_names: list[set[str]] = []
         self.items: list[dict[str, Any]] = []
         self.status = 200
         self.delay_seconds = 0.0
@@ -295,7 +303,18 @@ async def test_real_sdk_timeout_becomes_an_llm_error(
     stub_server.delay_seconds = 1.0
     started = time.perf_counter()
 
-    with pytest.raises(LLMError, match="request failed"):
+    with pytest.raises(LLMError, match="request timed out"):
         await check_with(real_gemini)
 
     assert time.perf_counter() - started < 0.9
+
+
+async def test_real_sdk_request_carries_no_server_deadline(
+    real_gemini: GeminiProvider, stub_server: _StubServer
+) -> None:
+    """Gemini rejects a server deadline under 10 s with a 400, and ours is shorter."""
+    await check_with(real_gemini)
+
+    [names] = stub_server.header_names
+    assert "x-goog-api-key" in names
+    assert "x-server-timeout" not in names

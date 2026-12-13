@@ -18,9 +18,11 @@ export interface CardProps {
   suggestion: Suggestion;
   onApply: () => void;
   onIgnore: () => void;
+  /** Given for a misspelled single word: adds it to the personal dictionary. */
+  onAddToDictionary?: (() => void) | undefined;
 }
 
-export function Card({ suggestion, onApply, onIgnore }: CardProps) {
+export function Card({ suggestion, onApply, onIgnore, onAddToDictionary }: CardProps) {
   const removes = suggestion.replacement === '';
   return (
     <>
@@ -52,6 +54,16 @@ export function Card({ suggestion, onApply, onIgnore }: CardProps) {
         <button type="button" className="secondary" data-testid="quill-ignore" onClick={onIgnore}>
           Ignore
         </button>
+        {onAddToDictionary && (
+          <button
+            type="button"
+            className="secondary"
+            data-testid="quill-add-word"
+            onClick={onAddToDictionary}
+          >
+            Add to dictionary
+          </button>
+        )}
       </div>
     </>
   );

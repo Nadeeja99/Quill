@@ -2,12 +2,12 @@ import logging
 
 from fastapi import APIRouter, HTTPException, status
 
-from quill_api.deps import RewriterDep, SettingsDep
+from quill_api.deps import RateLimited, RewriterDep, SettingsDep
 from quill_api.pipeline.rewrite import RewriteRejectedError
 from quill_api.schemas import RewriteRequest, RewriteResponse
 from quill_api.services.llm import LLMError
 
-router = APIRouter(prefix="/v1", tags=["rewrite"])
+router = APIRouter(prefix="/v1", tags=["rewrite"], dependencies=[RateLimited])
 logger = logging.getLogger("quill_api.rewrite")
 
 
@@ -15,6 +15,7 @@ logger = logging.getLogger("quill_api.rewrite")
     "/rewrite",
     responses={
         413: {"description": "Text is longer than the configured maximum."},
+        429: {"description": "Too many requests from this client. See Retry-After."},
         502: {"description": "The rewrite broke a hard rule and was discarded."},
         503: {"description": "The LLM is not configured or did not answer."},
     },

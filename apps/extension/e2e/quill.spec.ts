@@ -622,3 +622,142 @@ test.describe('what is sent to the API', () => {
     });
   }
 });
+
+test.describe('settings', () => {
+  test('sends the same client id with every request', async ({ page, api }) => {
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.pressSequentially('hey teh world');
+    await expect(underlines(page)).toHaveCount(1);
+    await badge(page).click();
+    await expect(panel(page).getByTestId('quill-tones')).toBeVisible();
+
+    expect(api.clientIds.length).toBeGreaterThanOrEqual(2);
+    const [first] = api.clientIds;
+    expect(first).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+    expect(new Set(api.clientIds).size).toBe(1);
+  });
+
+  test('the popup switch turns Quill off and on again without a reload', async ({
+    page,
+    api,
+    openPopup,
+  }) => {
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.pressSequentially('I saw teh cat.');
+    await expect(underlines(page)).toHaveCount(1);
+    await expect(badge(page)).toBeVisible();
+
+    const popup = await openPopup();
+    await expect(popup.getByTestId('health')).toContainText('Connected');
+    await popup.getByTestId('enabled').uncheck();
+
+    // Off: what was drawn goes away, and typing sends nothing.
+    await page.bringToFront();
+    await expect(underlines(page)).toHaveCount(0);
+    await expect(badge(page)).toBeHidden();
+    const sent = api.checkedTexts.length;
+    await textarea.click();
+    await textarea.pressSequentially(' And teh dog.');
+    await page.waitForTimeout(1500);
+    expect(api.checkedTexts).toHaveLength(sent);
+    await expect(underlines(page)).toHaveCount(0);
+
+    await popup.bringToFront();
+    await popup.getByTestId('enabled').check();
+
+    // On again: the field the user is in is picked up on the next focus.
+    await page.bringToFront();
+    await page.getByTestId('text-input').click();
+    await textarea.click();
+    await expect(underlines(page)).toHaveCount(2);
+  });
+
+  test('a disabled site is left alone until it is enabled again', async ({
+    page,
+    api,
+    settings,
+  }) => {
+    await settings.set({ disabledSites: ['127.0.0.1'] });
+
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.pressSequentially('I saw teh cat.');
+    await page.waitForTimeout(1500);
+    expect(api.checkedTexts).toHaveLength(0);
+    await expect(underlines(page)).toHaveCount(0);
+    await expect(badge(page)).toBeHidden();
+
+    await settings.set({ disabledSites: [] });
+    await page.getByTestId('text-input').click();
+    await textarea.click();
+    await expect(underlines(page)).toHaveCount(1);
+  });
+
+  test('a disabled site stays disabled after a reload', async ({ page, api, settings }) => {
+    await settings.set({ disabledSites: ['127.0.0.1'] });
+    await page.reload();
+
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.pressSequentially('I saw teh cat.');
+    await page.waitForTimeout(1500);
+
+    expect(api.checkedTexts).toHaveLength(0);
+    await expect(underlines(page)).toHaveCount(0);
+  });
+
+  test('"Add to dictionary" stops a word being flagged, here and in other fields', async ({
+    page,
+    settings,
+    openPopup,
+  }) => {
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.pressSequentially('teh cat was wrng and teh dog too');
+    await expect(underlines(page)).toHaveCount(3);
+
+    await hoverUnderline(page, underlines(page).first());
+    await card(page).getByTestId('quill-add-word').click();
+
+    // Both "teh" go; the text is untouched.
+    await expect(underlines(page)).toHaveCount(1);
+    await expect(badge(page)).toHaveText('1');
+    await expect(textarea).toHaveValue('teh cat was wrng and teh dog too');
+    await expect.poll(() => settings.get('dictionary')).toEqual(['teh']);
+
+    const input = page.getByTestId('text-input');
+    await input.click();
+    await input.pressSequentially('teh end is wrng');
+    await expect(underlines(page)).toHaveCount(1);
+
+    // The popup lists the word; removing it there brings the underlines back.
+    const popup = await openPopup();
+    await expect(popup.getByTestId('dictionary')).toContainText('teh');
+    await popup.getByRole('button', { name: 'Remove teh' }).click();
+    await expect.poll(() => settings.get('dictionary')).toEqual([]);
+
+    await page.bringToFront();
+    await input.click();
+    await expect(underlines(page)).toHaveCount(2);
+  });
+
+  test('a word added in the popup is not flagged', async ({ page, openPopup }) => {
+    const popup = await openPopup();
+    await popup.getByTestId('new-word').fill('wrng');
+    await popup.getByTestId('add-word').click();
+    await expect(popup.getByTestId('dictionary')).toContainText('wrng');
+
+    await page.bringToFront();
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.pressSequentially('teh cat was wrng');
+    await expect(underlines(page)).toHaveCount(1);
+  });
+
+  test('the popup says when the page is one Quill does not run on', async ({ openPopup }) => {
+    const popup = await openPopup();
+    await expect(popup.getByTestId('site-message')).toHaveText('Quill does not run on this page.');
+  });
+});

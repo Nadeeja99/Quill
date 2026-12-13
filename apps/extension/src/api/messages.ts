@@ -33,7 +33,13 @@ export interface RewriteRequestMessage {
   tone: RewriteTone;
 }
 
-export type ApiRequestMessage = CheckRequestMessage | ToneRequestMessage | RewriteRequestMessage;
+/** Asks the API how it is doing. Used by the popup to show whether the address works. */
+export interface HealthRequestMessage {
+  kind: 'health';
+}
+
+export type ApiRequestMessage =
+  CheckRequestMessage | ToneRequestMessage | RewriteRequestMessage | HealthRequestMessage;
 
 export type ApiErrorCode =
   | 'aborted'
@@ -51,7 +57,15 @@ export interface RewriteResult {
   notes: string | null;
 }
 
+/** What the popup shows about the API. */
+export interface HealthInfo {
+  languagetool: boolean;
+  redis: boolean;
+  llmConfigured: boolean;
+}
+
 export type ApiSuccessMessage =
+  | ({ ok: true; kind: 'health' } & HealthInfo)
   | { ok: true; kind: 'check'; suggestions: Suggestion[] }
   | { ok: true; kind: 'tone'; tones: ToneScore[] }
   | ({ ok: true; kind: 'rewrite' } & RewriteResult);
@@ -64,7 +78,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function isApiRequestMessage(value: unknown): value is ApiRequestMessage {
-  if (!isRecord(value) || typeof value.text !== 'string') return false;
+  if (!isRecord(value)) return false;
+  if (value.kind === 'health') return true;
+  if (typeof value.text !== 'string') return false;
   switch (value.kind) {
     case 'check':
       return value.language === undefined || typeof value.language === 'string';
@@ -127,10 +143,37 @@ export function parseRewriteResponse(body: unknown): RewriteResult | null {
   return { rewritten: body.rewritten, notes: notes ?? null };
 }
 
+/** Validates an API `/health` body. */
+export function parseHealthResponse(body: unknown): HealthInfo | null {
+  if (
+    !isRecord(body) ||
+    typeof body.languagetool !== 'boolean' ||
+    typeof body.redis !== 'boolean' ||
+    typeof body.llm_configured !== 'boolean'
+  ) {
+    return null;
+  }
+  return {
+    languagetool: body.languagetool,
+    redis: body.redis,
+    llmConfigured: body.llm_configured,
+  };
+}
+
+function isHealthInfo(value: Record<string, unknown>): boolean {
+  return (
+    typeof value.languagetool === 'boolean' &&
+    typeof value.redis === 'boolean' &&
+    typeof value.llmConfigured === 'boolean'
+  );
+}
+
 export function isApiResponseMessage(value: unknown): value is ApiResponseMessage {
   if (!isRecord(value) || typeof value.ok !== 'boolean') return false;
   if (!value.ok) return typeof value.error === 'string';
   switch (value.kind) {
+    case 'health':
+      return isHealthInfo(value);
     case 'check':
       return parseCheckResponse(value) !== null;
     case 'tone':

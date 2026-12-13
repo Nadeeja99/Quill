@@ -1,16 +1,17 @@
 from fastapi import APIRouter, HTTPException, status
 
-from quill_api.deps import CheckPipelineDep, SettingsDep
+from quill_api.deps import CheckPipelineDep, RateLimited, SettingsDep
 from quill_api.schemas import CheckRequest, CheckResponse
 from quill_api.services.languagetool import LanguageToolError
 
-router = APIRouter(prefix="/v1", tags=["check"])
+router = APIRouter(prefix="/v1", tags=["check"], dependencies=[RateLimited])
 
 
 @router.post(
     "/check",
     responses={
         413: {"description": "Text is longer than the configured maximum."},
+        429: {"description": "Too many requests from this client. See Retry-After."},
         503: {"description": "The grammar engine is unavailable."},
     },
 )

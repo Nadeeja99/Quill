@@ -11,6 +11,7 @@ import { CardView } from '../overlay/cardView';
 import { OverlayHost } from '../overlay/host';
 import { Mirror } from '../overlay/mirror';
 import { BadgeView, PanelView, TEXTAREA_BADGE_INSET } from '../overlay/panelView';
+import { dictionaryKey, normalizeWord } from '../storage/settings';
 import { UnderlineLayer, underlineKind, type UnderlineItem } from '../overlay/underlines';
 import { Assistant } from './assistant';
 import { SuggestionCache } from './paragraphs';
@@ -25,6 +26,13 @@ export interface ControllerDeps {
   check(text: string, signal: AbortSignal): Promise<Suggestion[]>;
   detectTone(text: string, signal: AbortSignal): Promise<ToneScore[]>;
   rewrite(text: string, tone: RewriteTone, signal: AbortSignal): Promise<RewriteResult>;
+  /** Saves a word to the user's personal dictionary. */
+  addToDictionary(word: string): void;
+}
+
+/** The word a spelling suggestion is about, if it is a single word. */
+function dictionaryWordOf(suggestion: Suggestion): string | null {
+  return suggestion.type === 'spelling' ? normalizeWord(suggestion.original) : null;
 }
 
 interface Ui {
@@ -47,10 +55,11 @@ interface ActiveField {
 export class QuillController {
   private readonly cache = new SuggestionCache();
   /** Editor and session live as long as the field element does, across focus changes. */
-  private readonly fields = new WeakMap<
-    HTMLElement,
-    { editor: EditorAdapter; session: FieldSession }
-  >();
+  private fields = new WeakMap<HTMLElement, { editor: EditorAdapter; session: FieldSession }>();
+  /** Lower-cased words from the user's personal dictionary. */
+  private dictionary = new Set<string>();
+  /** Aborted when the controller stops: cancels every request still in flight. */
+  private lifetime = new AbortController();
   private ui: Ui | undefined;
   private active: ActiveField | undefined;
   private frame: number | undefined;
@@ -67,12 +76,18 @@ export class QuillController {
 
   /** Starts watching the document. Returns a function that removes everything again. */
   start(): () => void {
+    this.lifetime = new AbortController();
     const stopFocus = watchFieldFocus(this.doc, (field) => {
       this.onFocusChange(field);
     });
     return () => {
       stopFocus();
+      // Nothing may reach the API after a stop (the user switched Quill off): cancel
+      // what is in flight, and drop the sessions so their timers cannot start more.
+      this.lifetime.abort();
+      this.active?.session.dispose();
       this.deactivate();
+      this.fields = new WeakMap();
       this.ui?.card.destroy();
       this.ui?.panel.destroy();
       this.ui?.badge.destroy();
@@ -80,6 +95,12 @@ export class QuillController {
       this.ui?.overlay.destroy();
       this.ui = undefined;
     };
+  }
+
+  /** Replaces the personal dictionary. Matching spelling suggestions disappear. */
+  setDictionary(words: readonly string[]): void {
+    this.dictionary = new Set(words.map(dictionaryKey));
+    this.invalidatePanel();
   }
 
   private getUi(): Ui {
@@ -97,6 +118,14 @@ export class QuillController {
           onIgnore: (id) => {
             this.closeCard();
             this.active?.session.ignore(id);
+          },
+          dictionaryWord: dictionaryWordOf,
+          onAddToDictionary: (_id, word) => {
+            this.closeCard();
+            // Hide the underline at once; the stored dictionary confirms it shortly.
+            this.dictionary.add(dictionaryKey(word));
+            this.deps.addToDictionary(word);
+            this.invalidatePanel();
           },
         }),
         badge: new BadgeView(overlay.uiLayer, () => {
@@ -124,9 +153,14 @@ export class QuillController {
               this.scheduleRender();
             })
           : new TextareaEditor(element as HTMLTextAreaElement | HTMLInputElement, ui.mirror);
+      const lifetime = this.lifetime.signal;
       const session = new FieldSession(editor, {
-        check: (text, signal) => this.deps.check(text, signal),
+        check: (text, signal) => this.deps.check(text, AbortSignal.any([signal, lifetime])),
         cache: this.cache,
+        isSuppressed: (suggestion) => {
+          const word = dictionaryWordOf(suggestion);
+          return word !== null && this.dictionary.has(dictionaryKey(word));
+        },
         onChange: () => {
           this.invalidatePanel();
         },

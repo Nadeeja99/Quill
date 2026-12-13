@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import { handleApiRequest } from '../src/api/backend';
 import { API_PORT_NAME, isApiRequestMessage, type ApiResponseMessage } from '../src/api/messages';
-import { getApiBaseUrl } from '../src/storage/settings';
+import { getApiBaseUrl, getClientId } from '../src/storage/settings';
 
 export default defineBackground(() => {
   // One port per API request. The content script disconnects the port to cancel, which
@@ -29,8 +29,13 @@ export default defineBackground(() => {
         return;
       }
       void (async () => {
-        const baseUrl = await getApiBaseUrl(browser.storage.sync);
-        reply(await handleApiRequest(message, { baseUrl, fetch, signal: controller.signal }));
+        const [baseUrl, clientId] = await Promise.all([
+          getApiBaseUrl(browser.storage.sync),
+          getClientId(browser.storage.local),
+        ]);
+        reply(
+          await handleApiRequest(message, { baseUrl, clientId, fetch, signal: controller.signal }),
+        );
       })();
     });
   });

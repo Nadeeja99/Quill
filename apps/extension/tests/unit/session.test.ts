@@ -268,6 +268,24 @@ describe('FieldSession editing', () => {
     expect(texts()).toEqual(['wrng']);
   });
 
+  it('hides suggestions the caller suppresses, and shows them again when it stops', async () => {
+    const editor = new FakeEditor('teh cat is wrng');
+    const dictionary = new Set(['teh']);
+    const session = new FieldSession(editor, {
+      check: fakeCheck,
+      cache: new SuggestionCache(),
+      onChange: vi.fn(),
+      isSuppressed: (suggestion) => dictionary.has(suggestion.original),
+    });
+    session.start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(session.getSuggestions().map((s) => s.original)).toEqual(['wrng']);
+
+    dictionary.clear();
+    expect(session.getSuggestions().map((s) => s.original)).toEqual(['teh', 'wrng']);
+  });
+
   describe('applyRewrite', () => {
     /** An editor that records every replacement it is asked to make. */
     class RecordingEditor extends FakeEditor {

@@ -5,7 +5,20 @@
     -apple-system,
     'Segoe UI',
     sans-serif;
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 1.4;
+  --border: #d9d9e0;
+  --muted: #60646c;
+  --accent: #30a46c;
+  --bad: #ce2c31;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --border: #363a3f;
+    --muted: #b0b4ba;
+    --bad: #ff9592;
+  }
 }
 
 body {
@@ -13,16 +26,115 @@ body {
 }
 
 .popup {
-  width: 300px;
-  padding: 16px;
+  width: 320px;
+  min-height: 80px;
+  padding: 12px 14px 14px;
+  box-sizing: border-box;
 }
 
-.popup h1 {
-  margin: 0 0 8px;
-  font-size: 18px;
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 
-.popup p {
+h1 {
   margin: 0;
-  line-height: 1.4;
+  font-size: 17px;
+}
+
+h2 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+section {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.switch.wide {
+  display: flex;
+}
+
+.switch input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.row {
+  display: flex;
+  gap: 6px;
+}
+
+.row input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+}
+
+button {
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button.link {
+  padding: 0;
+  border: 0;
+  color: var(--muted);
+  text-decoration: underline;
+}
+
+.status {
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+
+.status.good {
+  color: var(--accent);
+}
+
+.status.bad {
+  color: var(--bad);
+}
+
+.words {
+  max-height: 140px;
+  margin: 8px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.words li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.words span {
+  overflow-wrap: anywhere;
 }

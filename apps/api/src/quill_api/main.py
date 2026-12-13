@@ -20,6 +20,7 @@ from quill_api.routers import check, health, rewrite, tone
 from quill_api.services.cache import Cache
 from quill_api.services.languagetool import LanguageToolClient
 from quill_api.services.llm import LLMProvider, create_provider
+from quill_api.services.ratelimit import RateLimiter
 
 logger = logging.getLogger("quill_api")
 
@@ -48,6 +49,7 @@ def create_app(
         )
         cache = Cache(redis)
         app.state.cache = cache
+        app.state.rate_limiter = RateLimiter(redis, settings.rate_limit_per_minute)
         llm = llm_provider or create_provider(settings)
         if llm and not settings.llm_model_fast:
             logger.warning("llm pass of /check is off: LLM_MODEL_FAST is not set")
@@ -91,6 +93,7 @@ def create_app(
         allow_origin_regex=settings.cors_allow_origin_regex,
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["Content-Type", "X-Client-Id"],
+        expose_headers=["Retry-After"],
         allow_credentials=False,
     )
 

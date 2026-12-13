@@ -12,6 +12,9 @@ const MARGIN = 8;
 export interface CardHandlers {
   onApply: (id: string) => void;
   onIgnore: (id: string) => void;
+  /** The word that the suggestion can add to the dictionary, or null when it cannot. */
+  dictionaryWord: (suggestion: Suggestion) => string | null;
+  onAddToDictionary: (id: string, word: string) => void;
 }
 
 export class CardView {
@@ -56,7 +59,8 @@ export class CardView {
 
   show(suggestion: Suggestion, anchor: Rect): void {
     this.current = suggestion;
-    const { onApply, onIgnore } = this.handlers;
+    const { onApply, onIgnore, onAddToDictionary } = this.handlers;
+    const word = this.handlers.dictionaryWord(suggestion);
     // Synchronous, so the card can be measured and positioned in the same frame.
     flushSync(() => {
       this.root.render(
@@ -68,6 +72,13 @@ export class CardView {
           onIgnore={() => {
             onIgnore(suggestion.id);
           }}
+          onAddToDictionary={
+            word === null
+              ? undefined
+              : () => {
+                  onAddToDictionary(suggestion.id, word);
+                }
+          }
         />,
       );
     });

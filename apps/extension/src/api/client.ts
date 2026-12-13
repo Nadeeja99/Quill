@@ -7,6 +7,7 @@ import {
   type ApiErrorCode,
   type ApiRequestMessage,
   type ApiSuccessMessage,
+  type HealthInfo,
   type RewriteResult,
 } from './messages';
 
@@ -119,4 +120,19 @@ export async function rewriteText(
   const response = await requestOverPort(connect, { kind: 'rewrite', text, tone }, signal);
   if (response.kind !== 'rewrite') throw new ApiError('bad_response');
   return { rewritten: response.rewritten, notes: response.notes };
+}
+
+/** How the API is doing, or null when it cannot be reached. */
+export async function checkHealth(
+  connect: PortConnector,
+  signal: AbortSignal,
+): Promise<HealthInfo | null> {
+  try {
+    const response = await requestOverPort(connect, { kind: 'health' }, signal);
+    if (response.kind !== 'health') return null;
+    const { languagetool, redis, llmConfigured } = response;
+    return { languagetool, redis, llmConfigured };
+  } catch {
+    return null;
+  }
 }

@@ -1,6 +1,7 @@
 // Runs in the background service worker: turns a request message into an API call.
 import {
   parseCheckResponse,
+  parseHealthResponse,
   parseRewriteResponse,
   parseToneResponse,
   type ApiErrorCode,
@@ -13,6 +14,8 @@ export interface BackendDeps {
   baseUrl: string;
   fetch: typeof fetch;
   signal: AbortSignal;
+  /** Sent as X-Client-Id so the API can rate-limit per installation. */
+  clientId?: string | null;
 }
 
 function errorForStatus(status: number): ApiErrorCode {
@@ -25,13 +28,22 @@ function errorForStatus(status: number): ApiErrorCode {
 
 interface Route {
   path: string;
-  body: Record<string, string>;
+  /** JSON body of a POST. A route without one is a GET. */
+  body?: Record<string, string>;
   /** Validates the response body; null when it does not match the contract. */
   parse(body: unknown): ApiSuccessMessage | null;
 }
 
 function routeFor(request: ApiRequestMessage): Route {
   switch (request.kind) {
+    case 'health':
+      return {
+        path: '/health',
+        parse: (json) => {
+          const health = parseHealthResponse(json);
+          return health && { ok: true, kind: 'health', ...health };
+        },
+      };
     case 'check': {
       const body: Record<string, string> = { text: request.text };
       if (request.language !== undefined) body.language = request.language;
@@ -67,16 +79,19 @@ function routeFor(request: ApiRequestMessage): Route {
 
 export async function handleApiRequest(
   request: ApiRequestMessage,
-  { baseUrl, fetch, signal }: BackendDeps,
+  { baseUrl, fetch, signal, clientId }: BackendDeps,
 ): Promise<ApiResponseMessage> {
   const route = routeFor(request);
+  const headers: Record<string, string> = {};
+  if (clientId) headers['X-Client-Id'] = clientId;
+  const init: RequestInit = { method: 'GET', headers, signal };
+  if (route.body) {
+    init.method = 'POST';
+    headers['Content-Type'] = 'application/json';
+    init.body = JSON.stringify(route.body);
+  }
   try {
-    const response = await fetch(`${baseUrl.replace(/\/+$/, '')}${route.path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(route.body),
-      signal,
-    });
+    const response = await fetch(`${baseUrl.replace(/\/+$/, '')}${route.path}`, init);
     if (!response.ok) {
       return { ok: false, error: errorForStatus(response.status), status: response.status };
     }

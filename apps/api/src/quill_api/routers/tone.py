@@ -2,11 +2,11 @@ import logging
 
 from fastapi import APIRouter, HTTPException, status
 
-from quill_api.deps import SettingsDep, ToneDetectorDep
+from quill_api.deps import RateLimited, SettingsDep, ToneDetectorDep
 from quill_api.schemas import ToneDetectRequest, ToneDetectResponse
 from quill_api.services.llm import LLMError
 
-router = APIRouter(prefix="/v1", tags=["tone"])
+router = APIRouter(prefix="/v1", tags=["tone"], dependencies=[RateLimited])
 logger = logging.getLogger("quill_api.tone")
 
 
@@ -14,6 +14,7 @@ logger = logging.getLogger("quill_api.tone")
     "/tone/detect",
     responses={
         413: {"description": "Text is longer than the configured maximum."},
+        429: {"description": "Too many requests from this client. See Retry-After."},
         503: {"description": "The LLM is not configured or did not answer."},
     },
 )

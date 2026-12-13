@@ -44,7 +44,9 @@ class Settings(BaseSettings):
 
     cache_enabled: bool = True
     cache_ttl_seconds: int = 86_400
-    rate_limit_per_minute: int = 60
+    # Requests per minute for one client across /v1/*. The extension sends one check per
+    # pause in typing, so this needs headroom above a fast typist. 0 switches it off.
+    rate_limit_per_minute: int = 120
     max_text_chars: int = 20_000
 
     @property

@@ -379,6 +379,9 @@
             },
             "description": "Validation Error"
           },
+          "429": {
+            "description": "Too many requests from this client. See Retry-After."
+          },
           "503": {
             "description": "The grammar engine is unavailable."
           }
@@ -426,6 +429,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many requests from this client. See Retry-After."
           },
           "502": {
             "description": "The rewrite broke a hard rule and was discarded."
@@ -477,6 +483,9 @@
               }
             },
             "description": "Validation Error"
+          },
+          "429": {
+            "description": "Too many requests from this client. See Retry-After."
           },
           "503": {
             "description": "The LLM is not configured or did not answer."
