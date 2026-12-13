@@ -21,6 +21,9 @@ class Settings(BaseSettings):
 
     languagetool_url: str = "http://localhost:8010"
     redis_url: str = "redis://localhost:6380/0"
+    # Comma-separated LanguageTool rule ids to switch off. The defaults are cosmetic
+    # rules (curly quotes, dash style) that are noise in everyday writing.
+    languagetool_disabled_rules: str = "EN_QUOTES,DASH_RULE"
 
     cors_allow_origins: str = ""
     cors_allow_origin_regex: str | None = r"^(chrome-extension|moz-extension)://.*$"

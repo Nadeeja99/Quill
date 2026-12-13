@@ -1,0 +1,218 @@
+import type { Locator, Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+
+const underlines = (page: Page) => page.locator('quill-overlay [data-testid="quill-underline"]');
+const card = (page: Page) => page.locator('quill-overlay [data-testid="quill-card"]');
+
+async function box(locator: Locator) {
+  const bounds = await locator.boundingBox();
+  if (!bounds) throw new Error('element has no bounding box');
+  return bounds;
+}
+
+/** Moves the pointer onto the text just above an underline, as a user hovering the word. */
+async function hoverUnderline(page: Page, underline: Locator) {
+  const bounds = await box(underline);
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y - 6, { steps: 4 });
+}
+
+/** Width of `text` in the element's font, measured independently with a canvas. */
+async function measureTextWidth(element: Locator, text: string): Promise<number> {
+  return element.evaluate((node, value) => {
+    const style = getComputedStyle(node);
+    const context = document.createElement('canvas').getContext('2d');
+    if (!context) throw new Error('no canvas');
+    context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    return context.measureText(value).width;
+  }, text);
+}
+
+test.describe('textarea', () => {
+  test('underlines an error, and applying the fix updates the text', async ({ page }) => {
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.pressSequentially('I saw teh cat.');
+
+    await expect(underlines(page)).toHaveCount(1);
+
+    await hoverUnderline(page, underlines(page).first());
+    await expect(card(page)).toBeVisible();
+    await expect(card(page)).toContainText('Possible spelling mistake');
+
+    await card(page).getByTestId('quill-apply').click();
+
+    await expect(textarea).toHaveValue('I saw the cat.');
+    await expect(underlines(page)).toHaveCount(0);
+    await expect(card(page)).toBeHidden();
+    // The field keeps focus, so the user can carry on typing.
+    await expect(textarea).toBeFocused();
+  });
+
+  test('draws the underline exactly under the word', async ({ page }) => {
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.pressSequentially('I saw teh cat.');
+    await expect(underlines(page)).toHaveCount(1);
+
+    const field = await box(textarea);
+    const underline = await box(underlines(page).first());
+    const inset = await textarea.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return {
+        left: Number.parseFloat(style.borderLeftWidth) + Number.parseFloat(style.paddingLeft),
+        top: Number.parseFloat(style.borderTopWidth) + Number.parseFloat(style.paddingTop),
+        lineHeight: Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.5,
+      };
+    });
+    const before = await measureTextWidth(textarea, 'I saw ');
+    const word = await measureTextWidth(textarea, 'teh');
+
+    expect(Math.abs(underline.x - (field.x + inset.left + before))).toBeLessThan(1.5);
+    expect(Math.abs(underline.width - word)).toBeLessThan(1.5);
+    // On the first line: below the top padding, above the end of the first line box.
+    expect(underline.y).toBeGreaterThan(field.y + inset.top);
+    expect(underline.y).toBeLessThan(field.y + inset.top + inset.lineHeight + 2);
+  });
+
+  test('an applied fix can be undone with the keyboard', async ({ page }) => {
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.pressSequentially('teh end');
+    await hoverUnderline(page, underlines(page).first());
+    await card(page).getByTestId('quill-apply').click();
+    await expect(textarea).toHaveValue('the end');
+
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(textarea).toHaveValue('teh end');
+  });
+
+  test('fixes several errors in a row with correct offsets', async ({ page }) => {
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.pressSequentially('😀 teh cat was wrng and teh dog too');
+    await expect(underlines(page)).toHaveCount(3);
+
+    for (const remaining of [2, 1, 0]) {
+      await hoverUnderline(page, underlines(page).first());
+      await card(page).getByTestId('quill-apply').click();
+      await expect(underlines(page)).toHaveCount(remaining);
+    }
+    await expect(textarea).toHaveValue('😀 the cat was wrong and the dog too');
+  });
+
+  test('wraps: an error on a later line is underlined on that line', async ({ page }) => {
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.pressSequentially('first line\nsecond line\nthird teh line');
+    await expect(underlines(page)).toHaveCount(1);
+
+    const field = await box(textarea);
+    const underline = await box(underlines(page).first());
+    const lineHeight = await textarea.evaluate(
+      (node) => node.scrollHeight / 3, // three lines, no wrapping at this width
+    );
+    expect(underline.y).toBeGreaterThan(field.y + lineHeight * 2);
+  });
+
+  test('underlines follow the text when the textarea scrolls, and hide when out of view', async ({
+    page,
+  }) => {
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.fill(`teh top\n${'filler line\n'.repeat(30)}`);
+    await textarea.evaluate((node) => {
+      node.scrollTop = 0;
+    });
+    await expect(underlines(page)).toHaveCount(1);
+    const before = await box(underlines(page).first());
+
+    await textarea.evaluate((node) => {
+      node.scrollTop = 6;
+    });
+    await expect
+      .poll(async () => (await box(underlines(page).first())).y)
+      .toBeCloseTo(before.y - 6, 0);
+
+    await textarea.evaluate((node) => {
+      node.scrollTop = node.scrollHeight;
+    });
+    await expect(underlines(page)).toHaveCount(0);
+  });
+
+  test('"Ignore" removes the underline without changing the text', async ({ page }) => {
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.pressSequentially('I saw teh cat.');
+    await hoverUnderline(page, underlines(page).first());
+    await card(page).getByTestId('quill-ignore').click();
+
+    await expect(underlines(page)).toHaveCount(0);
+    await expect(textarea).toHaveValue('I saw teh cat.');
+  });
+
+  test('clicking an underlined word still places the caret in the field', async ({ page }) => {
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.pressSequentially('teh');
+    await expect(underlines(page)).toHaveCount(1);
+
+    const underline = await box(underlines(page).first());
+    await page.mouse.click(underline.x + 1, underline.y - 6);
+    await expect(textarea).toBeFocused();
+    await expect(card(page)).toBeVisible(); // a click opens the card at once
+    await page.keyboard.press('Escape');
+    await expect(card(page)).toBeHidden();
+  });
+});
+
+test.describe('text input', () => {
+  test('underlines and fixes an error in a single-line input', async ({ page }) => {
+    const input = page.getByTestId('text-input');
+    await input.click();
+    await input.pressSequentially('recieve teh parcel');
+    await expect(underlines(page)).toHaveCount(2);
+
+    // Vertically inside the input, not above or below it.
+    const field = await box(input);
+    const underline = await box(underlines(page).first());
+    expect(underline.y).toBeGreaterThan(field.y);
+    expect(underline.y).toBeLessThan(field.y + field.height);
+
+    await hoverUnderline(page, underlines(page).first());
+    await card(page).getByTestId('quill-apply').click();
+    await expect(input).toHaveValue('receive teh parcel');
+  });
+});
+
+test.describe('what is sent to the API', () => {
+  test('waits for typing to stop, then sends only the changed paragraph', async ({ page, api }) => {
+    const textarea = page.getByTestId('textarea');
+    await textarea.click();
+    await textarea.fill('First paragraph teh.\n\nSecond paragraph.');
+    await expect(underlines(page)).toHaveCount(1);
+    expect(api.checkedTexts).toEqual(['First paragraph teh.\n\nSecond paragraph.']);
+
+    await textarea.press('ControlOrMeta+End');
+    await textarea.pressSequentially(' More wrng text', { delay: 20 });
+    await expect(underlines(page)).toHaveCount(2);
+
+    // One request for the whole burst of typing, containing the second paragraph only.
+    expect(api.checkedTexts).toEqual([
+      'First paragraph teh.\n\nSecond paragraph.',
+      'Second paragraph. More wrng text',
+    ]);
+  });
+
+  for (const testId of ['password', 'card', 'otp', 'ignored']) {
+    test(`never sends the "${testId}" field`, async ({ page, api }) => {
+      const field = page.getByTestId(testId);
+      await field.click();
+      await field.pressSequentially('teh secret wrng value');
+      // Longer than the 700 ms debounce: a request would have been made by now.
+      await page.waitForTimeout(1200);
+
+      expect(api.checkedTexts).toEqual([]);
+      await expect(underlines(page)).toHaveCount(0);
+    });
+  }
+});

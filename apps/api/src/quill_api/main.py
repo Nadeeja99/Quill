@@ -13,7 +13,7 @@ from redis.asyncio import Redis
 from quill_api import __version__
 from quill_api.config import Settings, get_settings
 from quill_api.log import configure_logging, log_metrics
-from quill_api.routers import health
+from quill_api.routers import check, health
 from quill_api.services.cache import Cache
 from quill_api.services.languagetool import LanguageToolClient
 
@@ -38,7 +38,9 @@ def create_app(
             settings.redis_url, socket_connect_timeout=2.0, socket_timeout=2.0
         )
         app.state.settings = settings
-        app.state.languagetool = LanguageToolClient(settings.languagetool_url, http)
+        app.state.languagetool = LanguageToolClient(
+            settings.languagetool_url, http, settings.languagetool_disabled_rules
+        )
         app.state.cache = Cache(redis)
         try:
             yield
@@ -75,6 +77,7 @@ def create_app(
         return response
 
     app.include_router(health.router)
+    app.include_router(check.router)
     return app
 
 

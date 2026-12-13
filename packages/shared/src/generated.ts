@@ -25,10 +25,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check
+         * @description Grammar and spelling suggestions for `text`. `start`/`end` in each suggestion are
+         *     UTF-16 code-unit offsets into the submitted text (JavaScript string indexing).
+         */
+        post: operations["check_v1_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** CheckRequest */
+        CheckRequest: {
+            /**
+             * Language
+             * @description BCP 47 code such as "en-US", or "auto". Defaults to "en-US".
+             */
+            language?: string | null;
+            /** Text */
+            text: string;
+        };
+        /** CheckResponse */
+        CheckResponse: {
+            /** Suggestions */
+            suggestions: components["schemas"]["Suggestion"][];
+        };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
+        };
         /** HealthResponse */
         HealthResponse: {
             /** Languagetool */
@@ -44,6 +85,52 @@ export interface components {
             status: "ok" | "degraded";
             /** Version */
             version: string;
+        };
+        /** Suggestion */
+        Suggestion: {
+            /** Confidence */
+            confidence: number;
+            /**
+             * End
+             * @description UTF-16 code-unit offset into the submitted text, exclusive.
+             */
+            end: number;
+            /** Explanation */
+            explanation: string;
+            /** Id */
+            id: string;
+            /** Original */
+            original: string;
+            /** Replacement */
+            replacement: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "rules" | "llm";
+            /**
+             * Start
+             * @description UTF-16 code-unit offset into the submitted text, inclusive.
+             */
+            start: number;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "spelling" | "grammar" | "punctuation" | "clarity" | "style";
+        };
+        /** ValidationError */
+        ValidationError: {
+            /** Context */
+            ctx?: Record<string, never>;
+            /** Input */
+            input?: unknown;
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
         };
     };
     responses: never;
@@ -71,6 +158,53 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HealthResponse"];
                 };
+            };
+        };
+    };
+    check_v1_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckResponse"];
+                };
+            };
+            /** @description Text is longer than the configured maximum. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The grammar engine is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

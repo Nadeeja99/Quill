@@ -1,0 +1,179 @@
+// One FieldSession per editable field: tracks its text, decides what to send to the
+// API and when, and keeps suggestion offsets correct while the text changes.
+import type { Suggestion } from '@quill/shared';
+import type { EditorAdapter } from '../editors/types';
+import { diffTexts, matchesOriginal, shiftSpans } from './offsets';
+import {
+  assembleSuggestions,
+  distributeSuggestions,
+  planChunks,
+  splitParagraphs,
+  type SuggestionCache,
+} from './paragraphs';
+
+export const DEBOUNCE_MS = 700;
+/** Neighbouring unchecked paragraphs are grouped into requests of at most this size. */
+export const MAX_CHUNK_CHARS = 6000;
+/** The API rejects longer texts; such a paragraph is not checked. */
+export const MAX_PARAGRAPH_CHARS = 20_000;
+
+export type SessionStatus = 'idle' | 'checking' | 'error';
+
+export interface SessionDeps {
+  /** Checks one piece of text. Must reject when `signal` aborts. */
+  check(text: string, signal: AbortSignal): Promise<Suggestion[]>;
+  cache: SuggestionCache;
+  /** Called whenever suggestions or status changed and the UI should redraw. */
+  onChange(): void;
+  debounceMs?: number;
+}
+
+type SessionEditor = Pick<EditorAdapter, 'getText' | 'applyReplacement'>;
+
+function ignoreKey(suggestion: Suggestion): string {
+  return `${suggestion.type}\u0000${suggestion.original}\u0000${suggestion.replacement}`;
+}
+
+export class FieldSession {
+  private text: string;
+  private suggestions: Suggestion[] = [];
+  private readonly ignored = new Set<string>();
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private inFlight: AbortController | undefined;
+  private currentStatus: SessionStatus = 'idle';
+  private disposed = false;
+
+  constructor(
+    private readonly editor: SessionEditor,
+    private readonly deps: SessionDeps,
+  ) {
+    this.text = editor.getText();
+  }
+
+  get status(): SessionStatus {
+    return this.currentStatus;
+  }
+
+  /** Suggestions to show: still matching the text, and not ignored by the user. */
+  getSuggestions(): Suggestion[] {
+    return this.suggestions.filter(
+      (s) => matchesOriginal(this.text, s) && !this.ignored.has(ignoreKey(s)),
+    );
+  }
+
+  /** Checks the field's current content right away (used when a field gains focus). */
+  start(): void {
+    this.sync();
+    this.schedule(0);
+  }
+
+  /**
+   * Call when the field's text may have changed. Shifts existing suggestions through
+   * the edit, cancels the request in flight, and schedules a new check after the user
+   * stops typing (or at once when `immediate`).
+   */
+  sync(immediate = false): void {
+    if (this.disposed) return;
+    const next = this.editor.getText();
+    const edit = diffTexts(this.text, next);
+    if (!edit) return;
+
+    this.suggestions = shiftSpans(this.suggestions, edit, next);
+    this.text = next;
+    this.inFlight?.abort();
+    this.deps.onChange();
+    this.schedule(immediate ? 0 : (this.deps.debounceMs ?? DEBOUNCE_MS));
+  }
+
+  /** Applies a suggestion to the field. Returns false if it no longer fits the text. */
+  apply(id: string): boolean {
+    this.sync();
+    const suggestion = this.suggestions.find((s) => s.id === id);
+    if (!suggestion || !matchesOriginal(this.text, suggestion)) return false;
+
+    const applied = this.editor.applyReplacement(
+      suggestion.start,
+      suggestion.end,
+      suggestion.replacement,
+    );
+    // The field's `input` event has usually synced the change already; sync() then does
+    // nothing. Either way, re-check now instead of waiting for the typing debounce.
+    this.sync();
+    if (applied) this.schedule(0);
+    return applied;
+  }
+
+  /** Hides this suggestion, and identical ones, for the lifetime of the session. */
+  ignore(id: string): void {
+    const suggestion = this.suggestions.find((s) => s.id === id);
+    if (!suggestion) return;
+    this.ignored.add(ignoreKey(suggestion));
+    this.deps.onChange();
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    clearTimeout(this.timer);
+    this.inFlight?.abort();
+  }
+
+  /** A method, not a field read, so TypeScript does not narrow it across an await. */
+  private isDisposed(): boolean {
+    return this.disposed;
+  }
+
+  private schedule(delayMs: number): void {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      void this.runCheck();
+    }, delayMs);
+  }
+
+  private setStatus(status: SessionStatus): void {
+    if (this.currentStatus === status) return;
+    this.currentStatus = status;
+    this.deps.onChange();
+  }
+
+  private async runCheck(): Promise<void> {
+    if (this.disposed) return;
+    this.inFlight?.abort();
+    const controller = new AbortController();
+    this.inFlight = controller;
+
+    const text = this.text;
+    const { cache } = this.deps;
+    const paragraphs = splitParagraphs(text);
+    const chunks = planChunks(
+      text,
+      paragraphs,
+      (paragraphText) => cache.has(paragraphText),
+      MAX_CHUNK_CHARS,
+      MAX_PARAGRAPH_CHARS,
+    );
+
+    if (chunks.length > 0) this.setStatus('checking');
+    try {
+      await Promise.all(
+        chunks.map(async (chunk) => {
+          const found = await this.deps.check(chunk.text, controller.signal);
+          // Cached by paragraph text, so the result stays valid even if this check
+          // turns out to be stale by the time it returns.
+          for (const [paragraph, list] of distributeSuggestions(chunk, found)) {
+            cache.set(paragraph.text, list);
+          }
+        }),
+      );
+    } catch {
+      // A newer check superseded this one, or the API is unreachable.
+      if (!controller.signal.aborted && !this.isDisposed()) this.setStatus('error');
+      return;
+    }
+
+    // Both can change while the requests are in flight.
+    if (controller.signal.aborted || this.isDisposed() || this.text !== text) return;
+    this.suggestions = assembleSuggestions(paragraphs, cache);
+    this.currentStatus = 'idle';
+    this.deps.onChange();
+  }
+}

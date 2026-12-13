@@ -1,20 +1,19 @@
-import { watchFieldFocus, type TextField } from '../src/detectors/fields';
-
-function textLength(field: TextField): number {
-  if (field.kind === 'contenteditable') return field.element.textContent.length;
-  return (field.element as HTMLInputElement | HTMLTextAreaElement).value.length;
-}
+import { browser } from 'wxt/browser';
+import { checkText } from '../src/api/client';
+import { API_PORT_NAME } from '../src/api/messages';
+import { QuillController } from '../src/core/controller';
 
 export default defineContentScript({
   matches: ['<all_urls>'],
   allFrames: true,
   runAt: 'document_idle',
   main(ctx) {
-    const stop = watchFieldFocus(document, (field) => {
-      // Log the kind and length only, never the text itself.
-      if (field) console.info(`[Quill] focus: ${field.kind} (${textLength(field)} chars)`);
-      else console.info('[Quill] focus left text field');
+    // All network access happens in the background service worker; this only opens a
+    // message port to it.
+    const connect = () => browser.runtime.connect({ name: API_PORT_NAME });
+    const controller = new QuillController(document, {
+      check: (text, signal) => checkText(connect, text, signal),
     });
-    ctx.onInvalidated(stop);
+    ctx.onInvalidated(controller.start());
   },
 });

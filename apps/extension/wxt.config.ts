@@ -6,5 +6,8 @@ export default defineConfig({
   manifest: {
     name: 'Quill',
     description: 'Grammar, spelling and tone suggestions as you type.',
+    permissions: ['storage'],
+    // The default API address. A pattern without a port matches every port.
+    host_permissions: ['http://localhost/*', 'http://127.0.0.1/*'],
   },
 });

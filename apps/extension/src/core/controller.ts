@@ -1,0 +1,295 @@
+// Wires everything together for one document: watches focus, owns the overlay, runs a
+// FieldSession for the focused field, and turns pointer movement into cards.
+import type { Suggestion } from '@quill/shared';
+import { watchFieldFocus, type TextField } from '../detectors/fields';
+import { TextareaEditor } from '../editors/textarea';
+import type { EditorAdapter } from '../editors/types';
+import { CardView } from '../overlay/cardView';
+import { OverlayHost } from '../overlay/host';
+import { Mirror } from '../overlay/mirror';
+import { UnderlineLayer, underlineKind, type UnderlineItem } from '../overlay/underlines';
+import { SuggestionCache } from './paragraphs';
+import { FieldSession } from './session';
+
+/** How long the pointer must rest on an underline before its card opens. */
+const HOVER_OPEN_MS = 250;
+/** Grace period to move the pointer from the underline onto the card. */
+const HOVER_CLOSE_MS = 350;
+
+export interface ControllerDeps {
+  check(text: string, signal: AbortSignal): Promise<Suggestion[]>;
+}
+
+interface Ui {
+  overlay: OverlayHost;
+  mirror: Mirror;
+  underlines: UnderlineLayer;
+  card: CardView;
+}
+
+interface ActiveField {
+  editor: EditorAdapter;
+  session: FieldSession;
+  detach(): void;
+}
+
+export class QuillController {
+  private readonly cache = new SuggestionCache();
+  private readonly sessions = new WeakMap<HTMLElement, FieldSession>();
+  private ui: Ui | undefined;
+  private active: ActiveField | undefined;
+  private frame: number | undefined;
+  private openTimer: ReturnType<typeof setTimeout> | undefined;
+  private closeTimer: ReturnType<typeof setTimeout> | undefined;
+  private pendingOpenId: string | null = null;
+
+  constructor(
+    private readonly doc: Document,
+    private readonly deps: ControllerDeps,
+  ) {}
+
+  /** Starts watching the document. Returns a function that removes everything again. */
+  start(): () => void {
+    const stopFocus = watchFieldFocus(this.doc, (field) => {
+      this.onFocusChange(field);
+    });
+    return () => {
+      stopFocus();
+      this.deactivate();
+      this.ui?.card.destroy();
+      this.ui?.mirror.dispose();
+      this.ui?.overlay.destroy();
+      this.ui = undefined;
+    };
+  }
+
+  private getUi(): Ui {
+    if (!this.ui) {
+      const overlay = new OverlayHost(this.doc);
+      this.ui = {
+        overlay,
+        mirror: new Mirror(overlay.measureLayer),
+        underlines: new UnderlineLayer(overlay.underlineLayer),
+        card: new CardView(overlay.uiLayer, {
+          onApply: (id) => {
+            this.closeCard();
+            this.active?.session.apply(id);
+          },
+          onIgnore: (id) => {
+            this.closeCard();
+            this.active?.session.ignore(id);
+          },
+        }),
+      };
+    }
+    this.ui.overlay.ensureAttached();
+    return this.ui;
+  }
+
+  private onFocusChange(field: TextField | null): void {
+    this.deactivate();
+    // contenteditable support arrives in Milestone 3.
+    if (!field || field.kind === 'contenteditable') return;
+
+    const ui = this.getUi();
+    const element = field.element as HTMLTextAreaElement | HTMLInputElement;
+    const editor = new TextareaEditor(element, ui.mirror);
+
+    let session = this.sessions.get(element);
+    if (!session) {
+      session = new FieldSession(editor, {
+        check: (text, signal) => this.deps.check(text, signal),
+        cache: this.cache,
+        onChange: () => {
+          this.scheduleRender();
+        },
+      });
+      this.sessions.set(element, session);
+    }
+    this.active = { editor, session, detach: this.attachListeners(element, session) };
+    session.start();
+    this.scheduleRender();
+  }
+
+  private deactivate(): void {
+    if (!this.active) return;
+    this.active.detach();
+    this.active.editor.dispose();
+    this.active = undefined;
+    this.closeCard();
+    this.ui?.underlines.clear();
+  }
+
+  private attachListeners(element: HTMLElement, session: FieldSession): () => void {
+    const view = this.doc.defaultView;
+    const abort = new AbortController();
+    const options = { signal: abort.signal, passive: true } as const;
+    const capture = { ...options, capture: true } as const;
+    const redraw = (): void => {
+      this.scheduleRender();
+    };
+
+    element.addEventListener(
+      'input',
+      () => {
+        this.closeCard();
+        session.sync();
+      },
+      options,
+    );
+    // Covers value changes that fire no input event (form reset, script-set values).
+    element.addEventListener(
+      'change',
+      () => {
+        session.sync();
+      },
+      options,
+    );
+    element.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key === 'Escape') this.closeCard();
+      },
+      options,
+    );
+    element.addEventListener(
+      'click',
+      (event) => {
+        this.onPointer(event, true);
+      },
+      options,
+    );
+    this.doc.addEventListener(
+      'mousemove',
+      (event) => {
+        this.onPointer(event, false);
+      },
+      capture,
+    );
+    this.doc.addEventListener(
+      'mousedown',
+      (event) => {
+        // A click anywhere outside the card dismisses it. Clicks inside the card never
+        // reach here as "outside": the card is in the overlay's shadow tree.
+        if (!this.isInsideOverlay(event)) this.closeCard();
+      },
+      capture,
+    );
+    // Capture phase on the document catches scrolling of any ancestor and of the field.
+    this.doc.addEventListener('scroll', redraw, capture);
+    view?.addEventListener('resize', redraw, options);
+
+    let observer: ResizeObserver | undefined;
+    if (view && 'ResizeObserver' in view) {
+      observer = new view.ResizeObserver(redraw);
+      observer.observe(element);
+    }
+
+    return () => {
+      abort.abort();
+      observer?.disconnect();
+    };
+  }
+
+  private isInsideOverlay(event: Event): boolean {
+    return this.ui !== undefined && event.composedPath().includes(this.ui.overlay.host);
+  }
+
+  private onPointer(event: MouseEvent, isClick: boolean): void {
+    const { ui, active } = this;
+    if (!ui || !active) return;
+    if (this.isInsideOverlay(event)) {
+      // Pointer is on the card: keep it open.
+      clearTimeout(this.closeTimer);
+      this.closeTimer = undefined;
+      return;
+    }
+
+    // Only text that is actually under the pointer counts: the event target must be
+    // the field itself, not something drawn on top of it.
+    const overField = event.composedPath()[0] === active.editor.element;
+    const hit = overField ? ui.underlines.hitTest(event.clientX, event.clientY) : null;
+
+    if (hit) {
+      clearTimeout(this.closeTimer);
+      this.closeTimer = undefined;
+      if (hit.id === ui.card.openId) return;
+      if (isClick) {
+        this.openCard(hit.id);
+      } else if (this.pendingOpenId !== hit.id) {
+        clearTimeout(this.openTimer);
+        this.pendingOpenId = hit.id;
+        this.openTimer = setTimeout(() => {
+          this.openCard(hit.id);
+        }, HOVER_OPEN_MS);
+      }
+      return;
+    }
+
+    clearTimeout(this.openTimer);
+    this.pendingOpenId = null;
+    if (ui.card.openId !== null && this.closeTimer === undefined) {
+      this.closeTimer = setTimeout(() => {
+        this.closeTimer = undefined;
+        if (!ui.card.isHovered) this.closeCard();
+      }, HOVER_CLOSE_MS);
+    }
+  }
+
+  private openCard(id: string): void {
+    clearTimeout(this.openTimer);
+    this.pendingOpenId = null;
+    const { ui, active } = this;
+    if (!ui || !active) return;
+    const suggestion = active.session.getSuggestions().find((s) => s.id === id);
+    const anchor = ui.underlines.anchorFor(id);
+    if (!suggestion || !anchor) return;
+    ui.card.show(suggestion, anchor);
+    this.scheduleRender();
+  }
+
+  private closeCard(): void {
+    clearTimeout(this.openTimer);
+    clearTimeout(this.closeTimer);
+    this.closeTimer = undefined;
+    this.pendingOpenId = null;
+    if (this.ui?.card.openId != null) {
+      this.ui.card.hide();
+      this.scheduleRender();
+    }
+  }
+
+  private scheduleRender(): void {
+    const view = this.doc.defaultView;
+    if (!view || this.frame !== undefined) return;
+    this.frame = view.requestAnimationFrame(() => {
+      this.frame = undefined;
+      this.render();
+    });
+  }
+
+  private render(): void {
+    const { ui, active } = this;
+    if (!ui || !active) return;
+    ui.overlay.ensureAttached();
+
+    // Pick up text that changed without an input event before measuring.
+    active.session.sync();
+    const suggestions = active.session.getSuggestions();
+    const rects = active.editor.measure(suggestions);
+    const items: UnderlineItem[] = suggestions.map((suggestion, index) => ({
+      id: suggestion.id,
+      kind: underlineKind(suggestion.type),
+      rects: rects[index] ?? [],
+    }));
+    ui.underlines.render(items, ui.card.openId);
+
+    const openId = ui.card.openId;
+    if (openId !== null) {
+      const anchor = ui.underlines.anchorFor(openId);
+      // The suggestion is gone or scrolled out of view.
+      if (anchor) ui.card.position(anchor);
+      else this.closeCard();
+    }
+  }
+}

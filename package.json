@@ -18,6 +18,7 @@
     "format": "prettier --write .",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
+    "e2e": "pnpm --filter @quill/extension e2e",
     "gen:types": "pnpm --filter @quill/shared generate",
     "api:lint": "cd apps/api && uv run ruff check . && uv run ruff format --check . && uv run mypy",
     "api:test": "cd apps/api && uv run pytest",
