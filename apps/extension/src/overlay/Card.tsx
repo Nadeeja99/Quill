@@ -11,7 +11,7 @@ const TYPE_LABELS: Record<SuggestionType, string> = {
 
 /** Makes leading/trailing spaces visible, so " ," -> "," is not shown as "," -> ",". */
 function showWhitespace(text: string): string {
-  return text.replace(/^ +| +$/g, (spaces) => '␣'.repeat(spaces.length));
+  return text.replace(/^ +| +$/g, (spaces) => '\u2423'.repeat(spaces.length));
 }
 
 export interface CardProps {

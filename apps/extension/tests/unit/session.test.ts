@@ -237,6 +237,22 @@ describe('FieldSession editing', () => {
     expect(editor.text).toBe('I saw tea cat.');
   });
 
+  it('hides suggestions on text the editor says cannot be edited', async () => {
+    const editor = Object.assign(new FakeEditor('teh chip teh'), {
+      // Pretend the first word is a non-editable mention chip.
+      isSpanEditable: (span: { start: number }) => span.start !== 0,
+    });
+    const session = new FieldSession(editor, {
+      check: fakeCheck,
+      cache: new SuggestionCache(),
+      onChange: vi.fn(),
+    });
+    session.start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(session.getSuggestions().map((s) => s.start)).toEqual([9]);
+  });
+
   it('ignores a suggestion and identical ones, even after a re-check', async () => {
     const { session, type, texts } = setup('teh one. teh two.');
     session.start();

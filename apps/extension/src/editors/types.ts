@@ -26,5 +26,11 @@ export interface EditorAdapter {
    * `input` event fires). Returns false when the field refused the change.
    */
   applyReplacement(start: number, end: number, replacement: string): boolean;
-  dispose(): void;
+  /**
+   * False when the span covers text the user cannot edit (e.g. a mention chip inside a
+   * contenteditable). Such suggestions are not shown. Omitted when everything is editable.
+   */
+  isSpanEditable?(span: Span): boolean;
+  /** Called when the field gains (true) or loses (false) focus: start/stop watching it. */
+  setActive(active: boolean): void;
 }

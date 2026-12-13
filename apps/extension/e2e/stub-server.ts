@@ -52,12 +52,20 @@ export async function startStubApi(): Promise<StubApi> {
 
   const server = createServer((request, response) => {
     void (async () => {
-      if (request.method === 'GET' && request.url === '/test-page.html') {
-        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      const url = new URL(request.url ?? '/', 'http://stub');
+      if (request.method === 'GET' && url.pathname === '/test-page.html') {
+        const headers: Record<string, string> = { 'Content-Type': 'text/html; charset=utf-8' };
+        // ?csp=strict serves the page the way Gmail-like sites do: no inline styles or
+        // scripts allowed, no connections to other origins.
+        if (url.searchParams.get('csp') === 'strict') {
+          headers['Content-Security-Policy'] =
+            "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'";
+        }
+        response.writeHead(200, headers);
         response.end(await readFile(TEST_PAGE));
         return;
       }
-      if (request.method === 'POST' && request.url === '/v1/check') {
+      if (request.method === 'POST' && url.pathname === '/v1/check') {
         const body = JSON.parse(await readBody(request)) as { text: string };
         checkedTexts.push(body.text);
         response.writeHead(200, { 'Content-Type': 'application/json' });

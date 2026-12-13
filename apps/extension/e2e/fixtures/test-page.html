@@ -58,6 +58,20 @@
       data-testid="editable"
     ></div>
 
+    <label id="rich-label">contenteditable with formatting, an empty line and quoted text</label>
+    <div
+      id="editable-rich"
+      contenteditable="true"
+      role="textbox"
+      aria-labelledby="rich-label"
+      data-testid="editable-rich"
+    >
+      <div>Hello <b>teh</b> world</div>
+      <div><br /></div>
+      <div>Second wrng line</div>
+      <div class="gmail_quote">On Monday someone wrote: quoted teh text</div>
+    </div>
+
     <h2>Never read</h2>
 
     <label for="password">Password</label>

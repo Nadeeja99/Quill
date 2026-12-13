@@ -62,8 +62,8 @@ export class TextareaEditor implements EditorAdapter {
     return true;
   }
 
-  dispose(): void {
-    // The mirror is shared between editors and owned by the overlay.
+  setActive(): void {
+    // Nothing to watch: a text control reports every change through `input` events.
   }
 
   private select(start: number, end: number): boolean {

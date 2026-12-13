@@ -2,6 +2,7 @@
 // FieldSession for the focused field, and turns pointer movement into cards.
 import type { Suggestion } from '@quill/shared';
 import { watchFieldFocus, type TextField } from '../detectors/fields';
+import { ContentEditableEditor } from '../editors/contenteditable';
 import { TextareaEditor } from '../editors/textarea';
 import type { EditorAdapter } from '../editors/types';
 import { CardView } from '../overlay/cardView';
@@ -35,7 +36,11 @@ interface ActiveField {
 
 export class QuillController {
   private readonly cache = new SuggestionCache();
-  private readonly sessions = new WeakMap<HTMLElement, FieldSession>();
+  /** Editor and session live as long as the field element does, across focus changes. */
+  private readonly fields = new WeakMap<
+    HTMLElement,
+    { editor: EditorAdapter; session: FieldSession }
+  >();
   private ui: Ui | undefined;
   private active: ActiveField | undefined;
   private frame: number | undefined;
@@ -88,33 +93,40 @@ export class QuillController {
 
   private onFocusChange(field: TextField | null): void {
     this.deactivate();
-    // contenteditable support arrives in Milestone 3.
-    if (!field || field.kind === 'contenteditable') return;
+    if (!field) return;
 
     const ui = this.getUi();
-    const element = field.element as HTMLTextAreaElement | HTMLInputElement;
-    const editor = new TextareaEditor(element, ui.mirror);
-
-    let session = this.sessions.get(element);
-    if (!session) {
-      session = new FieldSession(editor, {
+    const element = field.element;
+    let entry = this.fields.get(element);
+    if (!entry) {
+      const editor: EditorAdapter =
+        field.kind === 'contenteditable'
+          ? new ContentEditableEditor(element, () => {
+              // The page changed the DOM (typing, or an editor framework re-rendering).
+              this.scheduleRender();
+            })
+          : new TextareaEditor(element as HTMLTextAreaElement | HTMLInputElement, ui.mirror);
+      const session = new FieldSession(editor, {
         check: (text, signal) => this.deps.check(text, signal),
         cache: this.cache,
         onChange: () => {
           this.scheduleRender();
         },
       });
-      this.sessions.set(element, session);
+      entry = { editor, session };
+      this.fields.set(element, entry);
     }
-    this.active = { editor, session, detach: this.attachListeners(element, session) };
-    session.start();
+
+    entry.editor.setActive(true);
+    this.active = { ...entry, detach: this.attachListeners(element, entry.session) };
+    entry.session.start();
     this.scheduleRender();
   }
 
   private deactivate(): void {
     if (!this.active) return;
     this.active.detach();
-    this.active.editor.dispose();
+    this.active.editor.setActive(false);
     this.active = undefined;
     this.closeCard();
     this.ui?.underlines.clear();
@@ -206,8 +218,8 @@ export class QuillController {
     }
 
     // Only text that is actually under the pointer counts: the event target must be
-    // the field itself, not something drawn on top of it.
-    const overField = event.composedPath()[0] === active.editor.element;
+    // the field or something inside it, not an element drawn on top of it.
+    const overField = event.composedPath().includes(active.editor.element);
     const hit = overField ? ui.underlines.hitTest(event.clientX, event.clientY) : null;
 
     if (hit) {

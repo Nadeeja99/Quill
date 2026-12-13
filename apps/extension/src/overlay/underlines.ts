@@ -25,26 +25,33 @@ const HIT_SLOP = 2;
 
 export class UnderlineLayer {
   private items: UnderlineItem[] = [];
+  private readonly nodes: HTMLElement[] = [];
 
   constructor(private readonly container: HTMLElement) {}
 
   render(items: UnderlineItem[], activeId: string | null): void {
     this.items = items;
     const doc = this.container.ownerDocument;
-    const nodes: HTMLElement[] = [];
+    // Reuse the elements from the last render: redraws happen on every scroll frame.
+    let used = 0;
     for (const item of items) {
       for (const rect of item.rects) {
-        const node = doc.createElement('div');
+        let node = this.nodes[used];
+        if (!node) {
+          node = doc.createElement('div');
+          node.dataset.testid = 'quill-underline';
+          this.container.append(node);
+          this.nodes.push(node);
+        }
         node.className = `underline ${item.kind}${item.id === activeId ? ' active' : ''}`;
-        node.dataset.testid = 'quill-underline';
         node.dataset.suggestionId = item.id;
         node.style.left = `${rect.left}px`;
         node.style.top = `${rect.top + rect.height - THICKNESS}px`;
         node.style.width = `${rect.width}px`;
-        nodes.push(node);
+        used++;
       }
     }
-    this.container.replaceChildren(...nodes);
+    for (const extra of this.nodes.splice(used)) extra.remove();
   }
 
   clear(): void {

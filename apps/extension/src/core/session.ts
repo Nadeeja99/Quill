@@ -28,7 +28,7 @@ export interface SessionDeps {
   debounceMs?: number;
 }
 
-type SessionEditor = Pick<EditorAdapter, 'getText' | 'applyReplacement'>;
+type SessionEditor = Pick<EditorAdapter, 'getText' | 'applyReplacement' | 'isSpanEditable'>;
 
 function ignoreKey(suggestion: Suggestion): string {
   return `${suggestion.type}\u0000${suggestion.original}\u0000${suggestion.replacement}`;
@@ -54,10 +54,13 @@ export class FieldSession {
     return this.currentStatus;
   }
 
-  /** Suggestions to show: still matching the text, and not ignored by the user. */
+  /** Suggestions to show: still matching the text, editable, and not ignored by the user. */
   getSuggestions(): Suggestion[] {
     return this.suggestions.filter(
-      (s) => matchesOriginal(this.text, s) && !this.ignored.has(ignoreKey(s)),
+      (s) =>
+        matchesOriginal(this.text, s) &&
+        !this.ignored.has(ignoreKey(s)) &&
+        (this.editor.isSpanEditable?.(s) ?? true),
     );
   }
 

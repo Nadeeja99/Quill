@@ -184,6 +184,185 @@ test.describe('text input', () => {
   });
 });
 
+test.describe('contenteditable', () => {
+  /** Where the browser itself draws `word` inside the element. */
+  async function wordRect(element: Locator, word: string) {
+    return element.evaluate((node, value) => {
+      const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+        const index = (text as Text).data.indexOf(value);
+        if (index < 0) continue;
+        const range = document.createRange();
+        range.setStart(text, index);
+        range.setEnd(text, index + value.length);
+        const rect = range.getBoundingClientRect();
+        return { left: rect.left, width: rect.width, bottom: rect.bottom };
+      }
+      throw new Error(`"${value}" not found`);
+    }, word);
+  }
+
+  test('underlines an error, and applying the fix updates the text', async ({ page }) => {
+    const editable = page.getByTestId('editable');
+    await editable.click();
+    await editable.pressSequentially('I saw teh cat.');
+
+    await expect(underlines(page)).toHaveCount(1);
+
+    await hoverUnderline(page, underlines(page).first());
+    await expect(card(page)).toBeVisible();
+    await card(page).getByTestId('quill-apply').click();
+
+    await expect(editable).toHaveText('I saw the cat.');
+    await expect(underlines(page)).toHaveCount(0);
+    await expect(editable).toBeFocused();
+
+    // The page's own listeners saw a real edit, and it can be undone.
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(editable).toHaveText('I saw teh cat.');
+  });
+
+  test('draws the underline exactly under the word', async ({ page }) => {
+    const editable = page.getByTestId('editable');
+    await editable.click();
+    await editable.pressSequentially('I saw teh cat.');
+    await expect(underlines(page)).toHaveCount(1);
+
+    const expected = await wordRect(editable, 'teh');
+    const underline = await box(underlines(page).first());
+    expect(Math.abs(underline.x - expected.left)).toBeLessThan(1);
+    expect(Math.abs(underline.width - expected.width)).toBeLessThan(1);
+    expect(Math.abs(underline.y + underline.height - expected.bottom)).toBeLessThan(1.5);
+  });
+
+  test('handles lines made with Enter, including an empty line', async ({ page, api }) => {
+    const editable = page.getByTestId('editable');
+    await editable.click();
+    await editable.pressSequentially('first line');
+    await page.keyboard.press('Enter');
+    await editable.pressSequentially('second teh line');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await editable.pressSequentially('third wrng');
+
+    await expect(underlines(page)).toHaveCount(2);
+    // Each block is a line; the empty block is an empty line.
+    expect(api.checkedTexts).toContain('first line\nsecond teh line\n\nthird wrng');
+
+    const second = await wordRect(editable, 'teh');
+    const underline = await box(underlines(page).first());
+    expect(Math.abs(underline.x - second.left)).toBeLessThan(1);
+    expect(Math.abs(underline.y + underline.height - second.bottom)).toBeLessThan(1.5);
+
+    const blocksBefore = await editable.evaluate((node) => node.childNodes.length);
+    await hoverUnderline(page, underlines(page).first());
+    await card(page).getByTestId('quill-apply').click();
+    await expect(underlines(page)).toHaveCount(1);
+
+    // The fix changed one word and left the line structure alone.
+    expect(
+      await editable.evaluate((node) => [...node.childNodes].map((child) => child.textContent)),
+    ).toEqual(['first line', 'second the line', '', 'third wrng']);
+    expect(await editable.evaluate((node) => node.childNodes.length)).toBe(blocksBefore);
+  });
+
+  test('fixes several errors in a row with correct offsets', async ({ page }) => {
+    const editable = page.getByTestId('editable');
+    await editable.click();
+    await editable.pressSequentially('😀 teh cat was wrng and teh dog too');
+    await expect(underlines(page)).toHaveCount(3);
+
+    for (const remaining of [2, 1, 0]) {
+      await hoverUnderline(page, underlines(page).first());
+      await card(page).getByTestId('quill-apply').click();
+      await expect(underlines(page)).toHaveCount(remaining);
+    }
+    await expect(editable).toHaveText('😀 the cat was wrong and the dog too');
+  });
+
+  test('keeps formatting, and skips quoted text', async ({ page, api }) => {
+    const editable = page.getByTestId('editable-rich');
+    await editable.click();
+
+    // "teh" in bold and "wrng" are flagged; the "teh" inside the quoted mail is not.
+    await expect(underlines(page)).toHaveCount(2);
+    expect(api.checkedTexts).toEqual(['Hello teh world\n\nSecond wrng line']);
+
+    const bold = await wordRect(editable.locator('b'), 'teh');
+    const underline = await box(underlines(page).first());
+    expect(Math.abs(underline.x - bold.left)).toBeLessThan(1);
+    expect(Math.abs(underline.width - bold.width)).toBeLessThan(1);
+
+    await hoverUnderline(page, underlines(page).first());
+    await card(page).getByTestId('quill-apply').click();
+    await expect(underlines(page)).toHaveCount(1);
+
+    await expect(editable.locator('b')).toHaveText('the');
+    await expect(editable.locator('.gmail_quote')).toHaveText(
+      'On Monday someone wrote: quoted teh text',
+    );
+  });
+
+  test('underlines follow the text when the page scrolls', async ({ page }) => {
+    await page.evaluate(() => {
+      document.body.style.paddingBottom = '3000px';
+    });
+    const editable = page.getByTestId('editable');
+    await editable.click();
+    await editable.pressSequentially('I saw teh cat.');
+    await expect(underlines(page)).toHaveCount(1);
+    const before = await box(underlines(page).first());
+
+    await page.evaluate(() => {
+      window.scrollBy(0, 40);
+    });
+    await expect
+      .poll(async () => (await box(underlines(page).first())).y)
+      .toBeCloseTo(before.y - 40, 0);
+
+    // Scrolled far away: the field is off screen, so nothing is drawn.
+    await page.evaluate(() => {
+      window.scrollBy(0, 2500);
+    });
+    await expect(underlines(page)).toHaveCount(0);
+  });
+
+  test('"Ignore" removes the underline without changing the text', async ({ page }) => {
+    const editable = page.getByTestId('editable');
+    await editable.click();
+    await editable.pressSequentially('I saw teh cat.');
+    await hoverUnderline(page, underlines(page).first());
+    await card(page).getByTestId('quill-ignore').click();
+
+    await expect(underlines(page)).toHaveCount(0);
+    await expect(editable).toHaveText('I saw teh cat.');
+  });
+});
+
+test.describe('strict Content-Security-Policy page', () => {
+  test('still draws styled underlines and a working card', async ({ page, api }) => {
+    await page.goto(`${api.url}/test-page.html?csp=strict`);
+    const editable = page.getByTestId('editable');
+    await editable.click();
+    await editable.pressSequentially('I saw teh cat.');
+    await expect(underlines(page)).toHaveCount(1);
+
+    // The overlay's stylesheet was applied despite the page forbidding inline styles.
+    const style = await underlines(page)
+      .first()
+      .evaluate((node) => {
+        const computed = getComputedStyle(node);
+        return { background: computed.backgroundColor, position: computed.position };
+      });
+    expect(style).toEqual({ background: 'rgb(229, 72, 77)', position: 'fixed' });
+
+    await hoverUnderline(page, underlines(page).first());
+    await expect(card(page)).toBeVisible();
+    await card(page).getByTestId('quill-apply').click();
+    await expect(editable).toHaveText('I saw the cat.');
+  });
+});
+
 test.describe('what is sent to the API', () => {
   test('waits for typing to stop, then sends only the changed paragraph', async ({ page, api }) => {
     const textarea = page.getByTestId('textarea');

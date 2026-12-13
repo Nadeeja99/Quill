@@ -33,12 +33,11 @@ export class OverlayHost {
     // Open, so automated tests can see inside. It only ever contains suggestions about
     // text the page already has.
     this.root = this.host.attachShadow({ mode: 'open' });
-    const sheet = doc.createElement('style');
-    sheet.textContent = OVERLAY_CSS;
+    this.applyStyles();
     this.measureLayer = this.createLayer('measure');
     this.underlineLayer = this.createLayer('underlines');
     this.uiLayer = this.createLayer('ui');
-    this.root.append(sheet, this.measureLayer, this.underlineLayer, this.uiLayer);
+    this.root.append(this.measureLayer, this.underlineLayer, this.uiLayer);
     this.ensureAttached();
   }
 
@@ -49,6 +48,28 @@ export class OverlayHost {
 
   destroy(): void {
     this.host.remove();
+  }
+
+  /**
+   * Sites such as Gmail send a Content-Security-Policy that blocks inline <style>
+   * elements. A constructed stylesheet is not inline, so it is allowed. The <style>
+   * element is only a fallback for browsers without constructed stylesheets.
+   */
+  private applyStyles(): void {
+    const view = this.doc.defaultView;
+    try {
+      if (view && 'adoptedStyleSheets' in this.root) {
+        const sheet = new view.CSSStyleSheet();
+        sheet.replaceSync(OVERLAY_CSS);
+        this.root.adoptedStyleSheets = [sheet];
+        return;
+      }
+    } catch {
+      // Fall through to the <style> element.
+    }
+    const style = this.doc.createElement('style');
+    style.textContent = OVERLAY_CSS;
+    this.root.append(style);
   }
 
   private createLayer(name: string): HTMLDivElement {

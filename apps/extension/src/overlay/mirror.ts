@@ -2,6 +2,7 @@
 // we lay the same text out in a hidden <div> with identical typography and box metrics,
 // then read character positions from that div with a Range.
 import type { Span } from '../core/offsets';
+import { clipRects, visibleBox } from '../editors/geometry';
 import type { Rect } from '../editors/types';
 
 type MirroredField = HTMLTextAreaElement | HTMLInputElement;
@@ -105,11 +106,8 @@ export class Mirror {
     const offsetX = fieldRect.left - mirrorRect.left - field.scrollLeft;
     const offsetY = fieldRect.top - mirrorRect.top - field.scrollTop + centerOffset;
 
-    // Visible area: the padding box (inside the borders, excluding scrollbars).
-    const clipLeft = fieldRect.left + field.clientLeft;
-    const clipTop = fieldRect.top + field.clientTop;
-    const clipRight = clipLeft + field.clientWidth;
-    const clipBottom = clipTop + field.clientHeight;
+    const box = visibleBox(field);
+    if (!box) return spans.map(() => []);
 
     const range = field.ownerDocument.createRange();
     const length = this.textNode.length;
@@ -118,18 +116,7 @@ export class Mirror {
       if (span.start < 0 || span.end > length || span.start >= span.end) return [];
       range.setStart(this.textNode, span.start);
       range.setEnd(this.textNode, span.end);
-
-      const rects: Rect[] = [];
-      for (const raw of range.getClientRects()) {
-        const left = Math.max(raw.left + offsetX, clipLeft);
-        const right = Math.min(raw.right + offsetX, clipRight);
-        const top = raw.top + offsetY;
-        const bottom = raw.bottom + offsetY;
-        // Keep a line only if its baseline area is visible; never draw outside the field.
-        if (right - left < 1 || bottom > clipBottom + 1 || bottom < clipTop) continue;
-        rects.push({ left, top, width: right - left, height: bottom - top });
-      }
-      return rects;
+      return clipRects(range.getClientRects(), box, offsetX, offsetY);
     });
   }
 
